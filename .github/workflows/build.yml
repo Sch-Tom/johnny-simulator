@@ -27,7 +27,7 @@ jobs:
       LAZARUS_URL: https://downloads.sourceforge.net/project/lazarus/Lazarus%20Windows%2064%20bits/Lazarus%204.8/lazarus-4.8-fpc-3.2.2-win64.exe
       LAZARUS_SHA256: ed25ee171d55e23cf14e0633159fdd2325efba56e186f8ab817ad3bf97d267d7
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Lazarus 4.8 installieren (Pruefsumme wird kontrolliert)
         shell: pwsh
@@ -55,11 +55,11 @@ jobs:
 
       - name: Herkunftsnachweis (nur bei oeffentlichem Repo)
         if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'dist/*.exe'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: johnny-exe
           path: dist/*.exe
