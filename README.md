@@ -11,6 +11,16 @@ aufzeichnen.
 
 Wie der Code aufgebaut ist, steht in [`ARCHITEKTUR.md`](ARCHITEKTUR.md).
 
+## Download
+
+Fertige Programme gibt es unter **Releases** (rechts auf der Repo-Seite) bei
+**Assets**:
+
+- `johnny.exe` – modernes Design
+- `johnny-klassisch.exe` – ursprünglicher Metall-Look
+
+Die exe läuft ohne Installation und ohne Begleitdateien (Windows 64 Bit).
+
 ## Inhalt
 
 | Ordner | Inhalt |

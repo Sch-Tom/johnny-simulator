@@ -165,8 +165,19 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
 
 ## Unterschiede zwischen den beiden Versionen
 
-Die Quelldateien unterscheiden sich in `guido_main.pas`, `johnny.manifest` und
-dem Icon `hd_BitBtn2.png`.
+Die Quelldateien unterscheiden sich nur in `guido_main.pas`, `johnny.manifest`
+und dem Icon `hd_BitBtn2.png`. Rechnermodell, Simulation, Dateiformate,
+`StdFile` und das responsive Layout (`RecordLayout`, `ApplyScale`,
+`ScaleGlyph`) sind in beiden Versionen gleich.
+
+| | `Programm/` (modern) | `Programm_klassisch/` |
+|---|---|---|
+| Hintergrund (`RenderBackground`) | GDI+ mit Kantenglättung: heller Verlauf, drei Karten, Farbverläufe, weiche Schatten | normale LCL-Zeichenfläche: Metalltextur `metall.jpg`, einfarbige Formen, schwarzer Schatten (erster Durchgang `pass = 0`) |
+| Design (`ApplyTheme`) | Farben, Schriften Consolas/Segoe UI, flache Tabellen | nicht vorhanden, Originalfarben und -schriften |
+| Geschwindigkeit | `TTrackBar` (`FSpeedBar`) | ursprüngliche Bildlaufleiste `sb_speed` |
+| Ctrl-Button | nur Icon, Kontrollkästchen ausgeblendet | Icon und Kontrollkästchen, Icon daher weiter rechts |
+| Tabellenzellen | Text senkrecht zentriert | Text oben ausgerichtet wie im Original |
+| `johnny.manifest` | DPI-aware und Common Controls 6 (Windows-11-Bedienelemente) | nur DPI-aware |
 
 ## Bekannte Eigenheiten
 
