@@ -1,0 +1,76 @@
+# Baut beide Johnny-Versionen auf einem Windows-Server von GitHub direkt aus
+# dem Quellcode dieses Repos und haengt die exe-Dateien an den Release.
+# Bei einem oeffentlichen Repo erzeugt GitHub dazu einen Herkunftsnachweis
+# (Attestation), der zeigt, aus welchem Commit die exe gebaut wurde.
+
+name: Build
+
+on:
+  push:
+    tags: ['v*']          # neuer Tag -> Release mit frisch gebauten exe-Dateien
+  workflow_dispatch:      # von Hand starten (Actions -> Build -> Run workflow)
+    inputs:
+      tag:
+        description: 'Release-Tag, an den die exe-Dateien gehaengt werden (leer = nur bauen)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write         # Release anlegen / Dateien hochladen
+  id-token: write         # fuer die Attestation
+  attestations: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      LAZARUS_URL: https://downloads.sourceforge.net/project/lazarus/Lazarus%20Windows%2064%20bits/Lazarus%204.8/lazarus-4.8-fpc-3.2.2-win64.exe
+      LAZARUS_SHA256: ed25ee171d55e23cf14e0633159fdd2325efba56e186f8ab817ad3bf97d267d7
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lazarus 4.8 installieren (Pruefsumme wird kontrolliert)
+        shell: pwsh
+        run: |
+          curl.exe -L --fail --retry 5 --retry-delay 10 -o lazarus-setup.exe $env:LAZARUS_URL
+          $hash = (Get-FileHash lazarus-setup.exe -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:LAZARUS_SHA256) { throw "Falsche Pruefsumme des Installers: $hash" }
+          Start-Process .\lazarus-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/DIR=C:\lazarus' -Wait
+          Remove-Item lazarus-setup.exe
+          if (-not (Test-Path C:\lazarus\lazbuild.exe)) { throw 'lazbuild.exe nicht gefunden' }
+
+      - name: Beide Versionen bauen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          foreach ($v in @(@{dir='Programm'; out='johnny.exe'}, @{dir='Programm_klassisch'; out='johnny-klassisch.exe'})) {
+            & C:\lazarus\lazbuild.exe --build-mode=Default "$($v.dir)\johnny.lpi"
+            if ($LASTEXITCODE -ne 0) { throw "Build von $($v.dir) fehlgeschlagen" }
+            Copy-Item "$($v.dir)\johnny.exe" "dist\$($v.out)"
+          }
+          "## SHA-256 der gebauten Dateien" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            "- ``$($_.Name)``: ``$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)``" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          }
+
+      - name: Herkunftsnachweis (nur bei oeffentlichem Repo)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*.exe'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: johnny-exe
+          path: dist/*.exe
+
+      - name: An den Release haengen
+        if: github.ref_type == 'tag' || inputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create $env:TAG --title "Johnny $env:TAG" --notes "Automatisch von GitHub Actions gebaut." }
+          gh release upload $env:TAG dist\johnny.exe dist\johnny-klassisch.exe --clobber
