@@ -1,0 +1,3 @@
+# Dateien byte-genau speichern: der Pascal-Quelltext ist nicht UTF-8,
+# Zeilenenden sollen unveraendert bleiben.
+* -text

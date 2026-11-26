@@ -1,0 +1,10 @@
+# Build-Ausgaben von Lazarus / Free Pascal
+lib/
+backup/
+*.exe
+*.o
+*.ppu
+*.or
+*.compiled
+*.res
+*.lps

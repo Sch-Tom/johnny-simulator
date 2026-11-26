@@ -1,0 +1,2472 @@
+unit guido_main;
+
+{$mode objfpc}{$H+}
+
+{
+// =========================================================================
+Johnny: by Peter Dauscher, Gymnasium am Kaiserdom, Speyer
+Version 1.01  (27.04.2014)
+Codename: GUIDO
+
+
+The Program can be compiled by Lazarus/Freepascal for Windows
+Version 1.0.4 (2012-11-30)
+FPC: 2.6.0
+
+The Program is licensed under the GNU GPLv3.
+
+// =========================================================================
+
+WARNING:
+========
+Originally this code has not been designed to be published in an Open Source
+Project. It probably contains a lot of passages that are hard to understand and
+the code does certainly not fulfill the requirements of thorough
+software engineering.
+Some identifiers and comments are expressed German. Sorry for this ;-).
+
+Due to the GNU GPL, you are allowed to modify the code, e.g. in order to
+enhance functionality or to eliminate bugs. However, I would be thankful
+if you would let me know, if you have found bugs or have suggestions
+to make the program better.
+
+peter.dauscher@gmail.com
+
+// =========================================================================
+
+}
+
+
+
+interface
+
+uses
+  Classes, SysUtils, LResources, Forms, Controls, Graphics, Dialogs, StdCtrls,
+  ComCtrls, Menus, ExtCtrls, Grids, Buttons,
+
+  guido_ramline, guido_splash, guido_options,Spin, Math;
+
+type
+
+  { Tfrm_gmain }
+
+  // Originalposition/-groesse eines Elements (fuer responsive Skalierung)
+  TOrigLayout = record
+    Ctrl: TControl;
+    L, T, W, H: integer;
+    FontH, TitleFontH: integer;
+    DefRowH, DefColW: integer;
+    ColW: array of integer;
+    InBar: boolean;     // liegt in der Werkzeugleiste (Panel1)
+    Glyph: TBitmap;     // Originalicon (nur TBitBtn)
+    HiRes: TRasterImage; // hochaufgeloeste Vektor-Version (Ressource HD_<Name>)
+    GW, GH: integer;    // zuletzt gesetzte Icongroesse
+  end;
+  Tfrm_gmain = class(TForm)
+    bb_LoadRAM: TBitBtn;
+    bb_LOAD_MPM: TBitBtn;
+    bb_Makro: TBitBtn;
+    bb_SAVE_MPM: TBitBtn;
+    bb_Options: TBitBtn;
+    Image2: TImage;
+    lb_Bonsai_Mode: TLabel;
+    mi_insert: TMenuItem;
+    mi_delete: TMenuItem;
+    pb_ACC_FDB: TButton;
+    pb_stopp: TButton;
+    pb_saveram_bon: TBitBtn;
+    pb_New: TBitBtn;
+    pb_macro_pause: TBitBtn;
+    pb_macro_run: TBitBtn;
+    pb_macro_reset: TBitBtn;
+    BitBtn2: TBitBtn;
+    CheckBox1: TCheckBox;
+    ed_Name: TEdit;
+    gb_macrocode: TGroupBox;
+    gb_microcode: TGroupBox;
+    lb_Address: TLabel;
+    lb_Address1: TLabel;
+    od_openram: TOpenDialog;
+    od_openmpm: TOpenDialog;
+    im_stop: TImage;
+    lb_MPC_Name: TLabel;
+    Panel1: TPanel;
+    pb_ACC_INC: TButton;
+    pb_ACC_DEC: TButton;
+    pb_macro_step: TBitBtn;
+    pb_microstep: TBitBtn;
+    pb_saveram: TBitBtn;
+    pn_hide_ctrl: TPanel;
+    pb_PC_FIN: TButton;
+    ed_DB: TEdit;
+    ed_AB: TEdit;
+    lb_ACC_AC: TLabel;
+    lb_MPC_MC: TLabel;
+    lb_MPC_OP: TLabel;
+    lb_PC_CT: TLabel;
+    lb_INS_AD: TLabel;
+    lb_INS_OP: TLabel;
+    lb_DB: TLabel;
+    lb_AB: TLabel;
+    lb_RAM_D: TLabel;
+    lb_RAM_AD: TLabel;
+    pb_ACC_TDB: TButton;
+    pb_ACC_MIN: TButton;
+    pb_ACC_PLS: TButton;
+    pb_ACC_RST: TButton;
+    pb_PC_INZ: TButton;
+    pb_PC_INC: TButton;
+    pb_MPC_RST: TButton;
+    pb_MPC_FIN: TButton;
+    pb_INS_TAB: TButton;
+    pb_PC_TAB: TButton;
+    pb_INS_FDB: TButton;
+    pb_RAM_TDB: TButton;
+    pb_RAM_FDB: TButton;
+    pb_US_TDB: TButton;
+    pb_US_TAB: TButton;
+    pmInsertDelete: TPopupMenu;
+    pn_splash: TPanel;
+    sb_speed: TScrollBar;
+    sd_savempm: TSaveDialog;
+    sd_saveram: TSaveDialog;
+    sd_saverambonsai: TSaveDialog;
+    sd_saverambonsaibon: TSaveDialog;
+    se_address: TSpinEdit;
+    sg_MPM: TStringGrid;
+    Shape1: TShape;
+    sh_ACC_INC: TShape;
+    sh_ACC_DEC: TShape;
+    sh_stopp: TShape;
+    sh_stopp_panel: TShape;
+    sh_iszero: TShape;
+    sh_ACC_TDB: TShape;
+    sh_INS_FDB: TShape;
+    sh_ACC_PM: TShape;
+    sh_INS_TAB: TShape;
+    sh_makro: TShape;
+    sh_MPC_RST: TShape;
+    sh_ACC_RST: TShape;
+    sh_PC_INZ: TShape;
+    sh_PC_TAB: TShape;
+    sh_MPC_FCO: TShape;
+    sh_PC_FCO: TShape;
+    sh_RAM_FDB: TShape;
+    sh_PC_INC: TShape;
+    sh_RAM_TDB: TShape;
+    sg_RAM: TStringGrid;
+    sg_DRAM: TStringGrid;
+    tm_splash: TTimer;
+    tm_run: TTimer;
+    tm_makro: TTimer;
+    tm_blink: TTimer;
+    procedure bb_LOAD_MPMClick(Sender: TObject);
+    procedure bb_LoadRAMClick(Sender: TObject);
+    procedure bb_MakroClick(Sender: TObject);
+    procedure bb_OptionsClick(Sender: TObject);
+    procedure bb_SAVE_MPMClick(Sender: TObject);
+    procedure BitBtn2Click(Sender: TObject);
+    procedure Button1Click(Sender: TObject);
+    procedure ed_ABKeyPress(Sender: TObject; var Key: char);
+    procedure ed_DBKeyPress(Sender: TObject; var Key: char);
+    procedure Image2Click(Sender: TObject);
+    procedure lb_Bonsai_ModeClick(Sender: TObject);
+    procedure mi_insertClick(Sender: TObject);
+    procedure mi_deleteClick(Sender: TObject);
+    procedure pb_macro_pauseClick(Sender: TObject);
+    procedure pb_macro_resetClick(Sender: TObject);
+    procedure pb_macro_runClick(Sender: TObject);
+    procedure pb_macro_stepClick(Sender: TObject);
+    procedure pb_microstepClick(Sender: TObject);
+    procedure Button2Click(Sender: TObject);
+    procedure CheckBox1Change(Sender: TObject);
+    procedure pb_NewClick(Sender: TObject);
+    procedure pb_saveramClick(Sender: TObject);
+    procedure pbResetClick(Sender: TObject);
+    procedure pb_LOAD_RAMClick(Sender: TObject);
+    procedure pb_LOAD_MPCClick(Sender: TObject);
+    procedure FormCreate(Sender: TObject);
+    procedure mi_FileClick(Sender: TObject);
+    procedure pb_saveram_bonClick(Sender: TObject);
+    procedure pb_stoppClick(Sender: TObject);
+    procedure pn_splashClick(Sender: TObject);
+    procedure sb_speedChange(Sender: TObject);
+    procedure sg_DRAMDrawCell(Sender: TObject; aCol, aRow: Integer;
+      aRect: TRect; aState: TGridDrawState);
+    procedure sg_MPMDrawCell(Sender: TObject; aCol, aRow: Integer;
+      aRect: TRect; aState: TGridDrawState);
+    procedure sg_RAMDrawCell(Sender: TObject; aCol, aRow: Integer;
+      aRect: TRect; aState: TGridDrawState);
+    procedure sg_RAMMouseWheelDown(Sender: TObject; Shift: TShiftState;
+      MousePos: TPoint; var Handled: Boolean);
+    procedure sg_RAMMouseWheelUp(Sender: TObject; Shift: TShiftState;
+      MousePos: TPoint; var Handled: Boolean);
+    procedure tm_makroTimer(Sender: TObject);
+    procedure tm_runTimer(Sender: TObject);
+    procedure tm_splashTimer(Sender: TObject);
+    procedure UserClick(Sender: TObject);
+
+    procedure pb_US_TABClick(Sender: TObject);
+    procedure pb_US_TDBClick(Sender: TObject);
+    procedure sg_MPMDrawCell1(Sender: TObject; aCol, aRow: Integer;
+      aRect: TRect; aState: TGridDrawState);
+    procedure sg_RAMClick(Sender: TObject);
+    procedure sg_RAMDblClick(Sender: TObject);
+    procedure sg_RAMDrawCell1(Sender: TObject; aCol, aRow: Integer;
+      aRect: TRect; aState: TGridDrawState);
+
+
+
+    procedure sg_RAMMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure sg_RAMSelectCell(Sender: TObject; aCol, aRow: Integer;
+      var CanSelect: Boolean);
+    procedure SpeedButton1Click(Sender: TObject);
+    procedure StatusBar1DblClick(Sender: TObject);
+    procedure tm_blinkTimer(Sender: TObject);
+    procedure visualize;
+
+    procedure ShowRAM;
+    procedure ShowMPM;
+    procedure BlinkShape(the_shape:TShape);
+    procedure ChangeMode(Sender: TObject);
+    
+
+
+    
+  private
+    { private declarations }
+    FLayout: array of TOrigLayout;
+    FDesignW, FDesignH, FTopH: integer;
+    FLayoutReady: boolean;
+    procedure RecordLayout(AParent: TWinControl);
+    procedure ApplyScale;
+    procedure FormResizeScale(Sender: TObject);
+    procedure DeferredScale(Data: PtrInt);
+  private
+    // Hintergrund als Vektorgrafik (statt gestrecktem Bild)
+    FMetal: TJPEGImage;
+    FBgW, FBgH: integer;
+    procedure RenderBackground;
+  public
+    { public declarations }
+  end; 
+
+var
+  frm_gmain: Tfrm_gmain;
+
+  // =============================================================
+  // Variablen
+
+  AB : integer;       // Zustand d. Adressbusses
+
+  DB_H : integer;     // Zustand d. Datenbusses
+  DB_L : integer;
+
+  RAM_AD : integer;
+  RAM_D : integer;
+
+
+  INS_OP : integer;
+  INS_AD : integer;
+
+  PC_CT : integer;
+
+  MPC_OP : integer;
+  MPC_MC : integer;
+
+  ALU_AC_H : integer;
+  ALU_AC_L : integer;
+
+  tm_stop : boolean;
+  blink : boolean;
+  ramzeiger : integer;
+  dramzeiger : integer;
+
+  manuell : boolean;
+
+  bonsai_mode : boolean;
+
+  
+  clicked_ramline : integer;
+
+  // Modellierung des RAM
+  RAM_H : array [0..999] of integer;
+  RAM_L : array [0..999] of integer;
+  
+  // Modellierung des Microbefehlsspeichers
+  MPM : array[0..199] of integer;
+  
+  // Namen von Makrobefehlen
+  
+  MC_Names : array[0..19] of string;
+
+  macro_enabled : boolean;
+  macro_index   : integer;
+
+  splashover : boolean;
+
+  largest_used_opcode : integer;
+  
+
+  // =============================================================
+  // Befehle
+
+  procedure RAM_FDB;
+  procedure RAM_TDB;
+
+  procedure COM_FDB;
+  procedure COM_TAB;
+
+  procedure MPC_FCO;
+  procedure MPC_RST;
+  procedure MPC_INC;
+
+  procedure PC_FCO;
+  procedure PC_TAB;
+  procedure PC_INC;
+  procedure PC_INZ;
+
+
+  procedure ALU_RST;
+  procedure ALU_PLS;
+  procedure ALU_MIN;
+  procedure ALU_TDB;
+
+  // =============================================================
+  // Dateioperationen
+  
+  procedure LOAD_MPC(filename : string);
+
+
+
+
+  
+  
+implementation
+
+uses
+  IntfGraphics, FPImage, GraphType;
+
+type
+  TControlHack = class(TControl);
+
+// Liefert den Pfad einer Standarddatei (Mikrocode / Befehlsnamen).
+// Reihenfolge: aktueller Ordner, Ordner der exe, sonst wird die in der exe
+// eingebettete Kopie in den Temp-Ordner entpackt. So laeuft Johnny auch,
+// wenn nur die exe allein weitergegeben wird (z. B. ueber Discord).
+function StdFile(const name: string): string;
+var
+  tdir, resname: string;
+  rs: TResourceStream;
+  fst: TFileStream;
+begin
+  Result := name;
+  if FileExists(name) then exit;
+  Result := ExtractFilePath(ParamStr(0)) + name;
+  if FileExists(Result) then exit;
+  resname := 'STD_' + UpperCase(StringReplace(ExtractFileName(name), '.', '_', [rfReplaceAll]));
+  if FindResource(HInstance, PChar(resname), PChar(10)) = 0 then
+  begin
+    Result := name;
+    exit;
+  end;
+  tdir := IncludeTrailingPathDelimiter(GetTempDir(false)) + 'johnny' + PathDelim;
+  ForceDirectories(tdir);
+  Result := tdir + name;
+  rs := TResourceStream.Create(HInstance, resname, PChar(10));
+  try
+    fst := TFileStream.Create(Result, fmCreate);
+    try
+      fst.CopyFrom(rs, 0);
+    finally
+      fst.Free;
+    end;
+  finally
+    rs.Free;
+  end;
+end;
+function ClampF(v, lo, hi: single): single;
+begin
+  if v < lo then Result := lo
+  else if v > hi then Result := hi
+  else Result := v;
+end;
+
+function ClampI(v, lo, hi: integer): integer;
+begin
+  if v < lo then Result := lo
+  else if v > hi then Result := hi
+  else Result := v;
+end;
+
+// Skaliert ein Button-Icon auf nw x nh Pixel ("sharp bilinear": Pixelkanten
+// bleiben scharf, nur die Uebergaenge werden geglaettet). Transparenz kommt
+// aus dem Alphakanal oder - wie bei LCL ueblich - aus der Farbe unten links.
+function ScaleGlyph(src: TRasterImage; nw, nh: integer): TBitmap;
+var
+  si, di: TLazIntfImage;
+  sw, sh, x, y, i, j, x0, x1, y0, y1, k: integer;
+  pr, pg, pb, pa: array of single;
+  c, key, dc: TFPColor;
+  hasAlpha, allZero: boolean;
+  kx, ky, u, v, fx, fy, w00, w10, w01, w11, a, r, g, b: single;
+  rx, ry, sx0, sx1, sy0, sy1, wx, wy, wsum: single;
+begin
+  Result := nil;
+  if (src = nil) or src.Empty then exit;
+  sw := src.Width;
+  sh := src.Height;
+  if (sw < 1) or (sh < 1) or (nw < 1) or (nh < 1) then exit;
+
+  si := src.CreateIntfImage;
+  di := TLazIntfImage.Create(nw, nh, [riqfRGB, riqfAlpha]);
+  try
+    di.SetSize(nw, nh);
+
+    // Gibt es einen echten Alphakanal?
+    hasAlpha := false;
+    allZero := true;
+    for j := 0 to sh - 1 do
+      for i := 0 to sw - 1 do
+      begin
+        c := si.Colors[i, j];
+        if c.alpha <> 0 then allZero := false;
+        if (c.alpha <> 0) and (c.alpha <> $FFFF) then hasAlpha := true;
+      end;
+    if allZero then hasAlpha := false;
+    // Bilder mit echtem Alphakanal (z. B. PNG) nie ueber Farbschluessel
+    if (not allZero) and (src is TPortableNetworkGraphic) then hasAlpha := true;
+    key := si.Colors[0, sh - 1];
+
+    // Quelle als vormultiplizierte Farben (fuer saubere transparente Raender)
+    SetLength(pr, sw * sh);
+    SetLength(pg, sw * sh);
+    SetLength(pb, sw * sh);
+    SetLength(pa, sw * sh);
+    for j := 0 to sh - 1 do
+      for i := 0 to sw - 1 do
+      begin
+        c := si.Colors[i, j];
+        if hasAlpha then
+          a := c.alpha / 65535
+        else if (c.red = key.red) and (c.green = key.green) and (c.blue = key.blue) then
+          a := 0
+        else
+          a := 1;
+        k := j * sw + i;
+        pa[k] := a;
+        pr[k] := c.red / 65535 * a;
+        pg[k] := c.green / 65535 * a;
+        pb[k] := c.blue / 65535 * a;
+      end;
+
+    rx := sw / nw;
+    ry := sh / nh;
+    if (rx >= 1) and (ry >= 1) then
+    begin
+      // Verkleinern: Flaechenmittel ueber alle beteiligten Quellpixel
+      for y := 0 to nh - 1 do
+      begin
+        sy0 := y * ry;
+        sy1 := (y + 1) * ry;
+        for x := 0 to nw - 1 do
+        begin
+          sx0 := x * rx;
+          sx1 := (x + 1) * rx;
+          a := 0; r := 0; g := 0; b := 0; wsum := 0;
+          for j := Trunc(sy0) to ClampI(Ceil(sy1) - 1, 0, sh - 1) do
+          begin
+            wy := ClampF(sy1, j, j + 1) - ClampF(sy0, j, j + 1);
+            if wy <= 0 then continue;
+            for i := Trunc(sx0) to ClampI(Ceil(sx1) - 1, 0, sw - 1) do
+            begin
+              wx := ClampF(sx1, i, i + 1) - ClampF(sx0, i, i + 1);
+              if wx <= 0 then continue;
+              k := j * sw + i;
+              a := a + wx * wy * pa[k];
+              r := r + wx * wy * pr[k];
+              g := g + wx * wy * pg[k];
+              b := b + wx * wy * pb[k];
+              wsum := wsum + wx * wy;
+            end;
+          end;
+          if wsum > 0 then
+          begin
+            a := a / wsum; r := r / wsum; g := g / wsum; b := b / wsum;
+          end;
+          if a > 0.001 then
+          begin
+            r := r / a; g := g / a; b := b / a;
+          end
+          else
+          begin
+            r := 0; g := 0; b := 0;
+          end;
+          dc.red := Round(ClampF(r, 0, 1) * 65535);
+          dc.green := Round(ClampF(g, 0, 1) * 65535);
+          dc.blue := Round(ClampF(b, 0, 1) * 65535);
+          dc.alpha := Round(ClampF(a, 0, 1) * 65535);
+          di.Colors[x, y] := dc;
+        end;
+      end;
+      Result := TBitmap.Create;
+      Result.LoadFromIntfImage(di);
+      exit;
+    end;
+
+    kx := nw / sw; if kx < 1 then kx := 1;
+    ky := nh / sh; if ky < 1 then ky := 1;
+    for y := 0 to nh - 1 do
+    begin
+      v := (y + 0.5) * sh / nh - 0.5;
+      y0 := Floor(v);
+      fy := ClampF((v - y0 - 0.5) * ky + 0.5, 0, 1);
+      y1 := ClampI(y0 + 1, 0, sh - 1);
+      y0 := ClampI(y0, 0, sh - 1);
+      for x := 0 to nw - 1 do
+      begin
+        u := (x + 0.5) * sw / nw - 0.5;
+        x0 := Floor(u);
+        fx := ClampF((u - x0 - 0.5) * kx + 0.5, 0, 1);
+        x1 := ClampI(x0 + 1, 0, sw - 1);
+        x0 := ClampI(x0, 0, sw - 1);
+        w00 := (1 - fx) * (1 - fy);
+        w10 := fx * (1 - fy);
+        w01 := (1 - fx) * fy;
+        w11 := fx * fy;
+        a := w00 * pa[y0 * sw + x0] + w10 * pa[y0 * sw + x1] + w01 * pa[y1 * sw + x0] + w11 * pa[y1 * sw + x1];
+        r := w00 * pr[y0 * sw + x0] + w10 * pr[y0 * sw + x1] + w01 * pr[y1 * sw + x0] + w11 * pr[y1 * sw + x1];
+        g := w00 * pg[y0 * sw + x0] + w10 * pg[y0 * sw + x1] + w01 * pg[y1 * sw + x0] + w11 * pg[y1 * sw + x1];
+        b := w00 * pb[y0 * sw + x0] + w10 * pb[y0 * sw + x1] + w01 * pb[y1 * sw + x0] + w11 * pb[y1 * sw + x1];
+        if a > 0.001 then
+        begin
+          r := r / a; g := g / a; b := b / a;
+        end
+        else
+        begin
+          r := 0; g := 0; b := 0;
+        end;
+        dc.red := Round(ClampF(r, 0, 1) * 65535);
+        dc.green := Round(ClampF(g, 0, 1) * 65535);
+        dc.blue := Round(ClampF(b, 0, 1) * 65535);
+        dc.alpha := Round(ClampF(a, 0, 1) * 65535);
+        di.Colors[x, y] := dc;
+      end;
+    end;
+
+    Result := TBitmap.Create;
+    Result.LoadFromIntfImage(di);
+  finally
+    si.Free;
+    di.Free;
+  end;
+end;
+
+{ Tfrm_gmain }
+
+
+  procedure RAM_RESET;
+  var i: integer;
+  begin
+  for i:=0 to 999 do
+    begin
+      RAM_H[i]:=0;
+      RAM_L[i]:=0;
+    end;
+  end;
+
+  procedure MPM_RESET;
+  var i : integer;
+  begin
+     for i:=0 to 199 do
+       begin
+       MPM[i]:=0;
+       end;
+  end;
+
+
+  procedure RAM_FDB;
+  begin
+  RAM_H[AB]:=DB_H;
+  RAM_L[AB]:=DB_L;
+  if (mpc_op>0) or manuell then
+     begin
+     dramzeiger:=AB;
+     end;
+  end;
+
+  procedure RAM_TDB;
+  begin
+  DB_H:=RAM_H[AB];
+  DB_L:=RAM_L[AB];
+  if (mpc_op>0) or manuell then
+     begin
+     dramzeiger:=AB;
+     end;
+  end;
+
+  procedure COM_FDB;
+  begin
+  INS_OP:=DB_H;
+  INS_AD:=DB_L;
+  end;
+  
+
+  procedure COM_TAB;
+  begin
+  AB:=INS_AD;
+  end;
+
+  procedure MPC_FCO;
+  begin
+  MPC_OP:=INS_OP;
+  MPC_MC:=0;
+  end;
+
+  procedure MPC_RST;
+  begin
+  MPC_OP:=0;
+  MPC_MC:=0;
+  end;
+
+  procedure MPC_INC;
+  begin
+  inc(MPC_MC);
+  end;
+
+
+  procedure PC_FCO;
+  begin
+  PC_CT:=INS_AD;
+  end;
+
+
+  procedure PC_INC;
+  begin
+  inc(PC_CT);
+  end;
+
+  procedure PC_INZ;
+  begin
+  if ((ALU_AC_H=0) and (ALU_AC_L=0)) then inc(PC_CT);
+  end;
+
+
+  procedure PC_TAB;
+  begin
+  AB:=PC_CT;
+  ramzeiger:=PC_CT+1;
+  end;
+
+  procedure ALU_RST;
+  begin
+  ALU_AC_H:=0;
+  ALU_AC_L:=0;
+  end;
+
+  procedure ALU_PLS;
+  var haccu : integer;
+      hdb : integer;
+      herg : integer;
+  begin
+  haccu:=ALU_AC_L+ALU_AC_H*1000;
+  hdb:=DB_L+DB_H*1000;
+  herg:=haccu + hdb;
+  if herg>19999 then herg:=19999;
+  if herg<0 then herg:=0;
+  ALU_AC_H:=herg div 1000;
+  ALU_AC_L:=herg mod 1000;
+  end;
+
+  procedure ALU_MIN;
+  var haccu : integer;
+      hdb : integer;
+      herg : integer;
+  begin
+  haccu:=ALU_AC_L+ALU_AC_H*1000;
+  hdb:=DB_L+DB_H*1000;
+  herg:=haccu - hdb;
+  if herg>19999 then herg:=19999;
+  if herg<0 then herg:=0;
+  ALU_AC_H:=herg div 1000;
+  ALU_AC_L:=herg mod 1000;
+  end;
+
+  procedure ALU_TDB;
+  begin
+  DB_H:=ALU_AC_H;
+  DB_L:=ALU_AC_L;
+  end;
+
+  procedure ALU_FDB;
+  begin
+  ALU_AC_H:=DB_H;
+  ALU_AC_L:=DB_L;
+  end;
+
+  procedure ALU_INC;
+  var haccu : integer;
+      herg : integer;
+  begin
+  haccu:=ALU_AC_L+ALU_AC_H*1000;
+  herg:=haccu + 1;
+  if herg>19999 then herg:=19999;
+  if herg<0 then herg:=0;
+  ALU_AC_H:=herg div 1000;
+  ALU_AC_L:=herg mod 1000;
+  end;
+
+  procedure ALU_DEC;
+  var haccu : integer;
+      herg : integer;
+  begin
+  haccu:=ALU_AC_L+ALU_AC_H*1000;
+  herg:=haccu - 1;
+  if herg>19999 then
+     herg:=19999;
+  if herg<0 then herg:=0;
+  ALU_AC_H:=herg div 1000;
+  ALU_AC_L:=herg mod 1000;
+  end;
+
+  procedure stopp;
+  begin
+  frm_gmain.tm_run.Enabled:=false;
+  showmessage('Johnny has reached the end of the program.');
+  end;
+
+
+// =============================================================================
+// Zuordnungen der Microbefehlsnummern
+
+
+  procedure execute_MC_Number(number : integer);
+  begin
+   case number of
+   0 :;
+   1 : begin RAM_FDB; end;
+   2 : begin RAM_TDB; end;
+   3 : begin COM_FDB; end;
+   4 : begin COM_TAB; end;
+   5 : begin MPC_FCO; end;
+   6 : begin MPC_INC; end;
+   7 : begin MPC_RST; end;
+   8 : begin PC_TAB; end;
+   9 : begin PC_INC; end;
+   10: begin PC_INZ; end;
+   11: begin PC_FCO; end;
+   12: begin ALU_RST; end;
+   13: begin ALU_PLS; end;
+   14: begin ALU_MIN; end;
+   15: begin ALU_TDB; end;
+   16: begin ALU_INC; end;
+   17: begin ALU_DEC; end;
+   18: begin ALU_FDB; end;
+   19: begin stopp; end;
+  end;
+end;
+
+
+
+  procedure execute_MC_Number_delayed(number : integer);
+  begin
+   case number of
+   0 :;
+   1 : begin frm_gmain.BlinkShape(frm_gmain.sh_RAM_FDB); RAM_FDB; end;
+   2 : begin frm_gmain.BlinkShape(frm_gmain.sh_RAM_TDB); RAM_TDB; end;
+   3 : begin frm_gmain.BlinkShape(frm_gmain.sh_INS_FDB); COM_FDB; end;
+   4 : begin frm_gmain.BlinkShape(frm_gmain.sh_INS_TAB); COM_TAB; end;
+   5 : begin frm_gmain.BlinkShape(frm_gmain.sh_MPC_FCO); MPC_FCO; end;
+   6 : begin MPC_INC; end;
+   7 : begin frm_gmain.BlinkShape(frm_gmain.sh_MPC_RST); MPC_RST; end;
+   8 : begin frm_gmain.BlinkShape(frm_gmain.sh_PC_TAB); PC_TAB; end;
+   9 : begin frm_gmain.BlinkShape(frm_gmain.sh_PC_INC); PC_INC; end;
+   10: begin frm_gmain.BlinkShape(frm_gmain.sh_PC_INZ); PC_INZ; end;
+   11: begin frm_gmain.BlinkShape(frm_gmain.sh_PC_FCO); PC_FCO; end;
+   12: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_RST); ALU_RST; end;
+   13: begin
+       frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM);
+       ALU_PLS;
+       end;
+   14: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM); ALU_MIN; end;
+   15: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_TDB); ALU_TDB; end;
+   16: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_INC); ALU_INC; end;
+   17: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_DEC); ALU_DEC; end;
+   18: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM); ALU_FDB; end;
+   19: begin  if frm_gmain.pn_hide_ctrl.Visible
+              then frm_gmain.BlinkShape(frm_gmain.sh_stopp_panel)
+              else frm_gmain.BlinkShape(frm_gmain.sh_stopp);
+              stopp;
+       end;
+
+  end;
+
+end;
+
+  function MC_Number_To_Name(number : integer): string;
+  begin
+     case number of
+        0 : result:='  ---  ';
+        1 : result:='db->ram';
+        2 : result:='ram->db';
+        3 : result:='db->ins';
+        4 : result:='ins->ab';
+        5 : result:='ins->mc';
+        6 : result:='inc_mc';
+        7 : result:='mc:=0';
+        8 : result:='pc->ab';
+        9 : result:='pc++';
+        10: result:='=0:pc++';
+        11: result:='ins->pc';
+        12: result:='acc:=0';
+        13: result:='plus';
+        14: result:='minus';
+        15: result:='acc->db';
+        16: result:='acc++';
+        17: result:='acc--';
+        18: result:='db->acc';
+        19: result:='stopp';
+      end;
+  end;
+
+// =============================================================================
+// Dateioperationen
+
+procedure LOAD_MPC(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+  begin
+   assignFile(thefile,filename);
+   reset(thefile);
+   for i:=0 to 199 do
+      begin
+      readln(thefile,mpm[i]);
+      if (i mod 10=0) and (mpm[i]<>0) then
+        begin
+        largest_used_opcode:=i;
+        end;
+      end;
+   frm_gmain.se_address.value:=largest_used_opcode+10;
+   close(thefile);
+  end;
+
+procedure LOAD_MC_Names(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+  begin
+//  frm_ramline.cb_makro.Items.Clear;
+   for i:=0 to 15 do
+        begin
+        mc_names[i]:='';
+//        frm_ramline.cb_makro.Items.Add(format('%d:',[i])+mc_names[i]);
+        end;
+   assignFile(thefile,filename);
+   reset(thefile);
+   i:=0;
+   while not eof(thefile) do
+      begin
+      readln(thefile,mc_names[i]);
+//      frm_ramline.cb_makro.Items[i]:=format('%d:',[i])+mc_names[i];
+      inc(i);
+      end;
+     close(thefile);
+  end;
+
+
+procedure SAVE_MPC(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+  begin
+   assignFile(thefile,filename);
+   rewrite(thefile);
+   for i:=0 to 199 do
+      begin
+      writeln(thefile,mpm[i]);
+      end;
+   close(thefile);
+  end;
+
+procedure SAVE_MC_Names(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+  begin
+   assignFile(thefile,filename);
+   rewrite(thefile);
+   for i:=0 to 19 do
+      begin
+      writeln(thefile,mc_names[i]);
+      end;
+     close(thefile);
+  end;
+
+
+
+
+
+procedure LOAD_RAM(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+      s       : string;
+      number  : integer;
+      mne     : string;
+begin
+assignFile(thefile,filename);
+   reset(thefile);
+   for i:=0 to 999 do
+      begin
+      readln(thefile,s);
+      number:=StrToInt(s);
+      ram_h[i]:=number div 1000;
+      ram_l[i]:=number mod 1000;
+      end;
+   close(thefile);
+end;
+
+
+
+
+
+
+procedure SAVE_RAM(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+  begin
+   assignFile(thefile,filename);
+   rewrite(thefile);
+   for i:=0 to 999 do
+      begin
+      writeln(thefile,format('%3.3d',[ram_h[i]*1000+ram_l[i]]));
+      end;
+   close(thefile);
+  end;
+
+
+
+{
+// Obsolete Version
+// Hat .BON-Files eingebunden, allerdings gehören .BON-Files zur
+// Harvard-Architektur des einfachen Bonsai-Simulators
+
+procedure LOAD_RAM_BONSAI(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+      s       : string;
+      number  : integer;
+      mne     : string;
+      adrteil : string;
+      fehler  : integer;
+begin
+assignFile(thefile,filename);
+reset(thefile);
+i:=0;
+while not eof(thefile) do
+      begin
+      readln(thefile,s);
+      if s[1]<>';'
+      then begin
+           if s[1]='#'
+           then begin
+                s:=copy(s,2,length(s)-1);
+                val(s,ram_l[i],fehler);
+                if (fehler<>0) then ram_l[i]:=0;
+                end
+           else begin
+                mne:=copy(s,1,3);
+                adrteil:=copy(s,4,length(s)-3);
+                if mne='INC' then ram_h[i]:=1;
+                if mne='DEC' then ram_h[i]:=2;
+                if mne='JMP' then ram_h[i]:=3;
+                if mne='TST' then ram_h[i]:=4;
+                if mne='HLT' then ram_h[i]:=5;
+                val(adrteil,ram_l[i],fehler);
+                if (fehler<>0) then ram_l[i]:=0;
+                end;
+           end;
+      inc(i);
+      end;
+   close(thefile);
+end;
+
+}
+
+procedure LOAD_RAM_BONSAI(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+      s       : string;
+      number  : integer;
+      mne     : string;
+      opcode  : string;
+      adrteil : string;
+      hilfe   : integer;
+      fehler  : integer;
+begin
+assignFile(thefile,filename);
+reset(thefile);
+i:=0;
+while not eof(thefile) do
+      begin
+      readln(thefile,s);
+      if s[1]<>';'
+      then begin
+           opcode:=copy(s,1,1);
+           adrteil:=copy(s,2,4);
+
+           if opcode<>' '
+           then begin
+                try
+                ram_h[i]:=StrToInt(opcode);
+                except
+                ram_h[i]:=0;
+                end;
+                end;
+
+           try
+           hilfe:=StrToInt(adrteil);
+           except
+           hilfe:=0;
+           end;
+
+           if hilfe>999
+              then hilfe:=hilfe mod 1000;
+           ram_l[i]:=hilfe;
+           end;
+      inc(i);
+      end;
+   close(thefile);
+end;
+
+
+
+function Highest_NZ_RAMCell:integer;
+var i : integer;
+begin
+i:=999;
+while ((ram_h[i]=0) and (ram_l[i]=0) and (i<>0))
+   do dec(i);
+result:=i+1;
+end;
+
+function valid_bonsai_program:string;
+var maxcell : integer;
+    i       : integer;
+    ergebnis: string;
+begin
+ergebnis:='valid';
+maxcell:=Highest_NZ_RAMCell;
+if maxcell>64
+then ergebnis:='Program ist too long to fit Bonsai architecture (i.e. >64 Bytes)'
+else begin
+     for i:=0 to maxcell
+     do begin
+        if (ram_h[i]>5) or (ram_l[i]>255) or ((ram_h[i]>0) and (ram_l[i]>63))
+        then ergebnis:='Too large numbers (i.e.>255) or addresses out of range (i.e.>63)';
+        end;
+     end;
+result:=ergebnis;
+end;
+
+{
+// Obsolete Version
+// Hat .BON-Files eingebunden, allerdings gehören .BON-Files zur
+// Harvard-Architektur des einfachen Bonsai-Simulators
+procedure SAVE_RAM_BONSAI(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+      maxcell : integer;
+      s       : string;
+      iscommand : boolean;
+
+  begin
+   assignFile(thefile,filename);
+   rewrite(thefile);
+
+   maxcell:=Highest_NZ_RAMCell;
+
+   for i:=0 to maxcell do
+      begin
+      s:='';
+      iscommand :=true;
+
+      case ram_h[i] of
+      1 : s:=s+'INC';
+      2 : s:=s+'DEC';
+      3 : s:=s+'JMP';
+      4 : s:=s+'TST';
+      5 : s:=s+'HLT';
+      else begin
+           s:=s+'#';
+           iscommand:=false;
+           end;
+      end;
+      if iscommand
+      then begin
+           if ram_h[i]<>5
+           then s:=s+format('%2d',[ram_l[i]]);
+           // Der HLT-Befehl kennt kein Argument
+           end
+      else begin
+           s:=s+format('%5d',[ram_l[i]]);
+           end;
+      writeln(thefile,s);
+      end;
+   close(thefile);
+  end;
+ }
+
+ procedure SAVE_RAM_BONSAI(filename : string);
+  var thefile : TextFile;
+      i       : integer;
+      maxcell : integer;
+      s       : string;
+      iscommand : boolean;
+
+  begin
+   assignFile(thefile,filename);
+   rewrite(thefile);
+
+   maxcell:=Highest_NZ_RAMCell;
+
+   for i:=0 to maxcell do
+      begin
+      s:='';
+      iscommand :=true;
+      if ram_h[i]>0
+         then begin
+              s:=Format('%1d%4.4d',[ram_h[i],ram_l[i]]);
+              end
+         else begin
+              s:=Format('%5d',[ram_l[i]]);
+              end;
+
+      writeln(thefile,s);
+      end;
+   close(thefile);
+  end;
+
+
+
+
+
+
+
+// =============================================================================
+//  Hier kommen die Methoden für die Ereignisbehandlungen
+
+{ Tfrm_gmain }
+
+
+procedure Tfrm_gmain.pb_US_TABClick(Sender: TObject);
+begin
+try
+AB:=StrToInt(ed_AB.Text);
+except
+AB:=0;
+end;
+if AB>999 then AB:=999;
+if AB<0 then AB:=0;
+dramzeiger:=AB;
+ed_AB.Text:=format('%3.3d',[AB]);
+visualize;
+end;
+
+procedure Tfrm_gmain.pb_US_TDBClick(Sender: TObject);
+var help : integer;
+begin
+try
+help:=StrToInt(ed_DB.Text);
+except
+help:=0;
+end;
+if help>19999 then help:=19999;
+if help<0 then help:=0;
+DB_H:=help div 1000;
+DB_L:=help mod 1000;
+if DB_H>19 then
+   begin
+   DB_H:=19;
+   DB_L:=999;
+   end;
+if DB_H<0 then
+   DB_H:=0;
+ed_DB.Text:=format('%2.2d%3.3d',[DB_H,DB_L]);
+visualize;
+end;
+
+procedure Tfrm_gmain.sg_MPMDrawCell1(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+begin
+
+end;
+
+procedure Tfrm_gmain.sg_MPMDrawCell(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+var s : string;
+begin
+  if (ARow=sg_MPM.Row) then begin
+    sg_MPM.Canvas.Brush.Color := clYellow;
+    sg_MPM.Canvas.FillRect(aRect);
+    // Hier kommt der Versuch
+    sg_MPM.Font.Color:= clBlack;
+    s:= sg_MPM.Cells[ACol,ARow];
+    sg_MPM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+    // Ende Versuch
+    end;
+end;
+
+procedure Tfrm_gmain.sg_RAMClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.sg_RAMDblClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.sg_RAMDrawCell1(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+begin
+
+end;
+
+procedure Tfrm_gmain.sg_RAMDrawCell(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+var s : string;
+begin
+
+if ((ACol>2) and (ARow>0)) then
+   begin
+    sg_RAM.Canvas.Brush.Color := clSilver;
+    sg_RAM.Canvas.FillRect(aRect);
+    s:= sg_RAM.Cells[ACol,ARow];
+    sg_RAM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+
+   end;
+
+if ((ARow=sg_RAM.Row) and (ACol<=2)) then begin
+    sg_RAM.Canvas.Brush.Color := clYellow;
+    sg_RAM.Canvas.FillRect(aRect);
+
+    s:= sg_RAM.Cells[ACol,ARow];
+    sg_RAM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+
+    end;
+if ((ARow=sg_RAM.Row) and (ACol>2)) then begin
+    sg_RAM.Canvas.Brush.Color := $00D0D0;
+    sg_RAM.Canvas.FillRect(aRect);
+    s:= sg_RAM.Cells[ACol,ARow];
+    sg_RAM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+
+    end;
+
+end;
+
+procedure Tfrm_gmain.sg_RAMMouseWheelDown(Sender: TObject; Shift: TShiftState;
+  MousePos: TPoint; var Handled: Boolean);
+  var zwischen : integer;
+begin
+   zwischen:=sg_RAM.row;
+   sg_RAM.Row:=990;
+   sg_RAM.repaint;
+   sg_ram.row:=zwischen;
+
+end;
+
+procedure Tfrm_gmain.sg_RAMMouseWheelUp(Sender: TObject; Shift: TShiftState;
+  MousePos: TPoint; var Handled: Boolean);
+var zwischen : integer;
+begin
+   zwischen:=sg_RAM.row;
+   sg_RAM.Row:=990;
+   sg_RAM.repaint;
+   sg_ram.row:=zwischen;
+
+end;
+
+
+
+
+
+{procedure Tfrm_gmain.sg_RAMDrawCell(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+begin
+  if (ARow=sg_RAM.Row) then begin //bei ungeraden Zeilen
+    sg_RAM.Canvas.Brush.Color := clYellow;
+    sg_RAM.Canvas.FillRect(aRect);
+    end;
+end;
+}
+
+procedure Tfrm_gmain.sg_RAMMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+var acol, arow : integer;
+    help_h, help_l : integer;
+
+begin
+if Button=mbLeft
+then begin
+      sg_RAM.MouseToCell(X,Y,acol,arow);
+      clicked_ramline:=aRow-1;
+      if clicked_ramline>=0
+      then begin
+           ramzeiger:=clicked_ramline+1;
+           visualize;
+           frm_ramline.lb_Address.caption:=format('%3.3d:',[clicked_ramline]);
+           frm_ramline.ed_hi.text:=format('%2.2d',[RAM_H[clicked_ramline]]);
+           frm_ramline.ed_lo.text:=format('%3.3d',[RAM_L[clicked_ramline]]);
+           frm_ramline.cb_makro.ItemIndex:=RAM_H[clicked_ramline];
+           frm_ramline.cb_makro.ItemIndex:=3;
+           frm_ramline.befehlsnummer:=RAM_H[clicked_ramline];
+
+           frm_ramline.ShowModal;
+           if frm_ramline.resultat <> mrcancel then
+             begin
+             try
+             help_h:=StrToInt(frm_ramline.ed_hi.Text);
+             except
+             help_h:=0;
+             end;
+             try
+             help_l:=StrToInt(frm_ramline.ed_lo.Text);
+             except
+             help_l:=0;
+             end;
+             if help_h>19 then
+                begin
+                help_h:=19;
+                help_l:=999;
+                end;
+             if (help_h<0) or (help_l<0) then
+                begin
+                help_h:=0;
+                help_l:=0;
+                end;
+             if (help_l>999) then
+                begin
+                help_l:=999;
+                end;
+             ram_h[clicked_ramline]:=help_h;
+             ram_l[clicked_ramline]:=help_l;
+             end;
+           end;
+       ramzeiger:=clicked_ramline+1;
+       visualize;
+       end
+else begin
+     sg_RAM.MouseToCell(X,Y,acol,arow);
+      clicked_ramline:=aRow-1;
+      if clicked_ramline>=0
+      then begin
+           ramzeiger:=clicked_ramline+1;
+           visualize;
+           pmInsertDelete.PopUp();
+           end
+     end;
+end;
+
+
+
+procedure Tfrm_gmain.sg_RAMSelectCell(Sender: TObject; aCol, aRow: Integer;
+  var CanSelect: Boolean);
+begin
+
+end;
+
+procedure Tfrm_gmain.SpeedButton1Click(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.StatusBar1DblClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.tm_blinkTimer(Sender: TObject);
+begin
+  tm_stop:=true;
+  tm_blink.Enabled:=false;
+end;
+
+
+procedure Tfrm_gmain.ChangeMode(Sender: TObject);
+begin
+if bonsai_mode
+then begin
+     LOAD_MPC(StdFile('standard_bonsai.mpc'));
+     LOAD_MC_Names(StdFile('standard_bonsai.nam'));
+     end
+else begin
+     LOAD_MPC(StdFile('standard.mpc'));
+     LOAD_MC_Names(StdFile('standard.nam'));
+     end;
+ShowMPM;
+end;
+
+
+procedure Tfrm_gmain.FormCreate(Sender: TObject);
+var
+  rs_metal: TResourceStream;
+begin
+ed_AB.text:='0';
+ed_DB.text:='0';
+//sg_RAM.ScrollBars:=ssNone;
+sg_DRAM.ScrollBars:=ssNone;
+visualize;
+RAM_Reset;
+tm_stop:=true;
+clicked_ramline:=0;
+macro_enabled:=false;
+LOAD_MPC(StdFile('standard.mpc'));
+LOAD_MC_Names(StdFile('standard.nam'));
+ramzeiger:=0;
+dramzeiger:=0;
+manuell:=false;
+visualize;
+pn_splash.Visible:=false;   // Startbild deaktiviert
+tm_splash.Enabled:=false;
+lb_Address1.Visible:=false;  // ungenutztes Label aus dem Original
+bonsai_mode:=false;
+
+// Metalltextur fuer den Hintergrund laden (eingebettet als Ressource METALL)
+FMetal := TJPEGImage.Create;
+try
+  rs_metal := TResourceStream.Create(HInstance, 'METALL', PChar(10));
+  try
+    FMetal.LoadFromStream(rs_metal);
+  finally
+    rs_metal.Free;
+  end;
+except
+  FreeAndNil(FMetal);   // ohne Textur: grauer Verlauf als Ersatz
+end;
+FBgW := 0;
+FBgH := 0;
+
+// Responsive: Originallayout merken, ab jetzt bei Groessenaenderung skalieren
+FDesignW := ClientWidth;
+FDesignH := ClientHeight;
+FTopH := Panel1.Height;
+SetLength(FLayout, 0);
+RecordLayout(Self);
+FLayoutReady := true;
+OnResize := @FormResizeScale;
+ApplyScale;
+// Nach dem Anzeigen noch einmal skalieren: Windows passt die DPI-Skalierung
+// erst beim Oeffnen des Fensters an, sonst passt der Inhalt anfangs nicht.
+Application.QueueAsyncCall(@DeferredScale, 0);
+end;
+
+// =============================================================
+// Responsive Layout: alle Elemente proportional zur Fenstergroesse
+
+procedure Tfrm_gmain.RecordLayout(AParent: TWinControl);
+var
+  i, j, n: integer;
+  c: TControl;
+  g: TStringGrid;
+  resname: string;
+  png: TPortableNetworkGraphic;
+  rs: TResourceStream;
+begin
+  for i := 0 to AParent.ControlCount - 1 do
+  begin
+    c := AParent.Controls[i];
+    if c = Panel1 then
+    begin
+      RecordLayout(Panel1);               // Inhalt der Werkzeugleiste merken
+      continue;
+    end;
+    n := Length(FLayout);
+    SetLength(FLayout, n + 1);
+    FLayout[n].Ctrl := c;
+    FLayout[n].L := c.Left;
+    FLayout[n].T := c.Top;
+    FLayout[n].W := c.Width;
+    FLayout[n].H := c.Height;
+    FLayout[n].FontH := TControlHack(c).Font.Height;
+    FLayout[n].InBar := Panel1.IsParentOf(c);
+    FLayout[n].Glyph := nil;
+    FLayout[n].GW := 0;
+    FLayout[n].GH := 0;
+    FLayout[n].HiRes := nil;
+    if (c is TBitBtn) and (TBitBtn(c).Glyph <> nil) and (not TBitBtn(c).Glyph.Empty) then
+    begin
+      FLayout[n].Glyph := TBitmap.Create;
+      FLayout[n].Glyph.Assign(TBitBtn(c).Glyph);
+      resname := 'HD_' + UpperCase(c.Name);
+      if FindResource(HInstance, PChar(resname), PChar(10)) <> 0 then
+      begin
+        png := TPortableNetworkGraphic.Create;
+        rs := TResourceStream.Create(HInstance, resname, PChar(10));
+        try
+          try
+            png.LoadFromStream(rs);
+            FLayout[n].HiRes := png;
+          except
+            png.Free;
+          end;
+        finally
+          rs.Free;
+        end;
+      end;
+    end;
+    FLayout[n].TitleFontH := 0;
+    FLayout[n].DefRowH := 0;
+    FLayout[n].DefColW := 0;
+    if c is TStringGrid then
+    begin
+      g := TStringGrid(c);
+      FLayout[n].TitleFontH := g.TitleFont.Height;
+      FLayout[n].DefRowH := g.DefaultRowHeight;
+      FLayout[n].DefColW := g.DefaultColWidth;
+      SetLength(FLayout[n].ColW, g.ColCount);
+      for j := 0 to g.ColCount - 1 do
+        FLayout[n].ColW[j] := g.ColWidths[j];
+    end;
+    if c is TWinControl then
+      RecordLayout(TWinControl(c));
+  end;
+end;
+
+procedure Tfrm_gmain.ApplyScale;
+var
+  i, j: integer;
+  f, fx, fy, ft: double;
+  gw, gh: integer;
+  nb: TBitmap;
+  c: TControl;
+  g: TStringGrid;
+begin
+  if not FLayoutReady then exit;
+  if (FDesignW <= 0) or (FDesignH - FTopH <= 0) then exit;
+  // Werkzeugleiste: gleichmaessig skalieren (Buttons bleiben quadratisch),
+  // so dass sie immer komplett in Breite und Hoehe hineinpasst
+  ft := Min(ClientWidth / FDesignW, ClientHeight / FDesignH);
+  if ft < 0.4 then ft := 0.4;
+  // Breite und Hoehe getrennt skalieren -> Fenster wird komplett ausgefuellt
+  fx := ClientWidth / FDesignW;
+  fy := (ClientHeight - Round(FTopH * ft)) / (FDesignH - FTopH);
+  if fx < 0.4 then fx := 0.4;
+  if fy < 0.4 then fy := 0.4;
+  // Schrift nach dem kleineren Faktor, damit Text immer hineinpasst
+  if fx < fy then f := fx else f := fy;
+
+  DisableAlign;
+  try
+    Panel1.Height := Round(FTopH * ft);
+    for i := 0 to High(FLayout) do
+    begin
+      c := FLayout[i].Ctrl;
+      if FLayout[i].InBar then
+      begin
+        if c = bb_Options then
+          // Einstellungen-Button bleibt rechts am Rand (wie im Original)
+          c.SetBounds(ClientWidth - Round((FDesignW - FLayout[i].L) * ft),
+                      Round(FLayout[i].T * ft),
+                      Round(FLayout[i].W * ft), Round(FLayout[i].H * ft))
+        else
+          c.SetBounds(Round(FLayout[i].L * ft), Round(FLayout[i].T * ft),
+                      Round(FLayout[i].W * ft), Round(FLayout[i].H * ft));
+        if FLayout[i].FontH <> 0 then
+          TControlHack(c).Font.Height := Round(FLayout[i].FontH * ft);
+        // Icon mitskalieren (LCL zeichnet Icons sonst immer in Originalgroesse)
+        if FLayout[i].Glyph <> nil then
+        begin
+          gw := Max(4, Round(FLayout[i].Glyph.Width * ft * Screen.PixelsPerInch / 96));
+          gh := Max(4, Round(FLayout[i].Glyph.Height * ft * Screen.PixelsPerInch / 96));
+          if (gw <> FLayout[i].GW) or (gh <> FLayout[i].GH) then
+          begin
+            if FLayout[i].HiRes <> nil then
+              nb := ScaleGlyph(FLayout[i].HiRes, gw, gh)
+            else
+              nb := ScaleGlyph(FLayout[i].Glyph, gw, gh);
+            if nb <> nil then
+            begin
+              TBitBtn(c).Glyph.Assign(nb);
+              nb.Free;
+            end;
+            FLayout[i].GW := gw;
+            FLayout[i].GH := gh;
+          end;
+        end;
+        continue;
+      end;
+      if c.Parent = Self then
+        c.SetBounds(Round(FLayout[i].L * fx),
+                    Panel1.Height + Round((FLayout[i].T - FTopH) * fy),
+                    Round(FLayout[i].W * fx), Round(FLayout[i].H * fy))
+      else
+        c.SetBounds(Round(FLayout[i].L * fx), Round(FLayout[i].T * fy),
+                    Round(FLayout[i].W * fx), Round(FLayout[i].H * fy));
+
+      if FLayout[i].FontH <> 0 then
+        TControlHack(c).Font.Height := Round(FLayout[i].FontH * f);
+
+      if c is TStringGrid then
+      begin
+        g := TStringGrid(c);
+        if FLayout[i].TitleFontH <> 0 then
+          g.TitleFont.Height := Round(FLayout[i].TitleFontH * f);
+        g.DefaultRowHeight := Round(FLayout[i].DefRowH * fy);
+        g.DefaultColWidth := Round(FLayout[i].DefColW * fx);
+        for j := 0 to High(FLayout[i].ColW) do
+          if j < g.ColCount then
+            g.ColWidths[j] := Round(FLayout[i].ColW[j] * fx);
+      end;
+    end;
+  finally
+    EnableAlign;
+  end;
+  RenderBackground;
+end;
+
+// Zeichnet den Hintergrund (Busse, Pfeile, Kaesten, Beschriftungen) passend
+// zur aktuellen Groesse von im_stop. Koordinaten in cm aus der Original-
+// Vorlage Graphiken/Hintergrund.odg (Seite 2), 1 cm = 1123/29.7 Pixel.
+// Formen werden in X und Y getrennt skaliert (passen so zu den Bedien-
+// elementen), Texte immer gleichmaessig -> keine verzerrte Schrift.
+procedure Tfrm_gmain.RenderBackground;
+const
+  K = 1123.0 / 29.7;        // Pixel pro cm im Originalbild (1123 x 794)
+  SHADOW_X = 0.105;         // Schattenversatz in cm
+  SHADOW_Y = 0.175;
+var
+  bmp: TBitmap;
+  W, H, pass, i: integer;
+  sx, sy, fs, ox, oy, y: double;
+  cGreen, cBlue, cGray, cOrange, cDark, cTitle: TColor;
+  showCU: boolean;    // Innenteile des Steuerwerks zeichnen?
+
+  function MX(cm: double): integer;
+  begin
+    Result := Round((cm + ox) * K * sx);
+  end;
+
+  function MY(cm: double): integer;
+  begin
+    Result := Round((cm + oy) * K * sy);
+  end;
+
+  procedure SetFill(c: TColor; border: boolean);
+  begin
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Pen.Style := psSolid;
+    bmp.Canvas.Pen.Width := 1;
+    if pass = 0 then
+    begin
+      bmp.Canvas.Brush.Color := clBlack;
+      bmp.Canvas.Pen.Color := clBlack;
+    end
+    else
+    begin
+      bmp.Canvas.Brush.Color := c;
+      if border then bmp.Canvas.Pen.Color := clBlack
+                else bmp.Canvas.Pen.Color := c;
+    end;
+  end;
+
+  procedure Box(x, y, w, h: double; c: TColor; border: boolean);
+  begin
+    SetFill(c, border);
+    bmp.Canvas.Rectangle(MX(x), MY(y), MX(x + w) + 1, MY(y + h) + 1);
+  end;
+
+  // Polygon in Einheiten 0..21600 (wie die Formen in LibreOffice)
+  procedure Poly(x, y, w, h: double; const u: array of double; mv: boolean; c: TColor);
+  var
+    pts: array of TPoint;
+    j, n: integer;
+    py: double;
+  begin
+    n := Length(u) div 2;
+    SetLength(pts, n);
+    for j := 0 to n - 1 do
+    begin
+      py := u[2 * j + 1];
+      if mv then py := 21600 - py;
+      pts[j] := Point(MX(x + w * u[2 * j] / 21600), MY(y + h * py / 21600));
+    end;
+    SetFill(c, false);
+    bmp.Canvas.Polygon(pts);
+  end;
+
+  // Pfeil nach unten (mv = true: nach oben); a0 = Hoehe Spitzenansatz, a1 = Schaftrand
+  procedure DownArrow(x, y, w, h, a0, a1: double; mv: boolean; c: TColor);
+  begin
+    Poly(x, y, w, h, [a1, 0, 21600 - a1, 0, 21600 - a1, a0, 21600, a0,
+                      10800, 21600, 0, a0, a1, a0], mv, c);
+  end;
+
+  // Pfeil nach rechts; a0 = Breite bis Spitzenansatz, a1 = Schaftrand
+  procedure RightArrow(x, y, w, h, a0, a1: double; c: TColor);
+  begin
+    Poly(x, y, w, h, [0, a1, a0, a1, a0, 0, 21600, 10800,
+                      a0, 21600, a0, 21600 - a1, 0, 21600 - a1], false, c);
+  end;
+
+  // Dreieck nach rechts (Pfeilspitze links an den Bussen)
+  procedure TriRight(xb, xa, y1, y2: double; c: TColor);
+  begin
+    SetFill(c, false);
+    bmp.Canvas.Polygon([Point(MX(xb), MY(y1)), Point(MX(xa), MY((y1 + y2) / 2)),
+                        Point(MX(xb), MY(y2))]);
+  end;
+
+  procedure RoundBox(x, y, w, h: double; c: TColor);
+  var
+    r: double;
+  begin
+    SetFill(c, true);
+    r := 3600 / 21600 * Min(w, h);
+    bmp.Canvas.RoundRect(MX(x), MY(y), MX(x + w) + 1, MY(y + h) + 1,
+                         Round(2 * r * K * sx), Round(2 * r * K * sy));
+  end;
+
+  // Alle gefuellten Formen (pass 0 = Schatten, pass 1 = Formen)
+  procedure Shapes;
+  begin
+    Box(4.197, 19.201, 24.503, 1.599, cGreen, false);              // Data Bus
+    Box(2.386, 3.469, 7.178, 12.936, cGray, true);                 // RAM aussen
+    DownArrow(4.036, 16.449, 1.876, 2.978, 14855.38, 5155.46, true, cGreen);   // db->ram
+    DownArrow(5.964, 16.434, 1.876, 2.868, 14554.18, 5638.79, false, cGreen);  // ram->db
+    if showCU then Box(12.935, 6.571, 2.708, 1.366, cGray, true);                 // Instruction Register
+    if showCU then Box(10.803, 7.385, 0.978, 12.077, cGreen, false);              // Bus zum IR
+    if showCU then RightArrow(10.803, 6.397, 2.104, 1.774, 16200, 5400, cGreen);
+    if showCU then RightArrow(15.788, 6.455, 2.733, 1.658, 14481.64, 6054.25, cBlue);       // IR -> PC
+    if showCU then Box(18.603, 6.571, 1.849, 1.337, cGray, true);                 // Program Counter
+    if showCU then DownArrow(13.02, 7.996, 1.024, 2.878, 18246.34, 5710.83, false, cOrange); // IR -> Microcode
+    if showCU then Box(12.735, 10.959, 4.797, 7.728, cGray, true);                // Microcode aussen
+    if showCU then Box(12.744, 12.288, 4.787, 5.296, cGray, true);                // Microcode innen
+    Box(24.591, 8.113, 3.091, 3.925, cGray, true);                 // Akkumulator
+    Box(22.627, 11.07, 0.977, 8.93, cGreen, false);                // Bus zum Akku
+    RightArrow(22.627, 10.335, 1.95, 1.89, 16200, 5400, cGreen);
+    DownArrow(25.267, 12.096, 1.89, 7.337, 18656.42, 5208.67, false, cGreen); // acc->db
+    Box(2.394, 4.565, 7.152, 10.817, cGray, true);                 // RAM innen
+    RoundBox(22.504, 8.79, 1.308, 1.034, cDark);                   // "= 0 ?"-Lampe
+    Box(4.349, 1.0, 16.818, 1.599, cBlue, false);                  // Address Bus
+    DownArrow(4.814, 2.559, 1.876, 0.881, 9160.21, 6283.22, false, cBlue);    // Bus -> RAM
+    if showCU then DownArrow(14.166, 2.56, 1.494, 3.925, 16200, 5400, true, cBlue);          // IR -> Bus
+    if showCU then DownArrow(18.764, 2.56, 1.493, 3.925, 16200, 5400, true, cBlue);          // PC -> Bus
+    TriRight(3.495, 4.577, 0.76, 2.826, cBlue);                    // Spitze Address Bus
+    Box(1.0, 1.0, 2.528, 1.599, cBlue, false);
+    TriRight(3.496, 4.578, 18.96, 21.026, cGreen);                 // Spitze Data Bus
+    Box(1.001, 19.2, 2.528, 1.599, cGreen, false);
+  end;
+
+  procedure Txt(const s: string; x, yc, pt: double; c: TColor);
+  begin
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := 'Arial';
+    bmp.Canvas.Font.Style := [fsBold];
+    bmp.Canvas.Font.Color := c;
+    bmp.Canvas.Font.Height := -Max(6, Round(pt * 96 / 72 * fs));
+    bmp.Canvas.TextOut(MX(x), MY(yc) - bmp.Canvas.TextHeight(s) div 2, s);
+  end;
+
+  procedure Txt2(const s1, s2: string; x, yc, pt: double; c: TColor);
+  var
+    lh, y0: integer;
+  begin
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := 'Arial';
+    bmp.Canvas.Font.Style := [fsBold];
+    bmp.Canvas.Font.Color := c;
+    bmp.Canvas.Font.Height := -Max(6, Round(pt * 96 / 72 * fs));
+    lh := bmp.Canvas.TextHeight('Ag');   // Zeilenhoehe passend zur Schrift
+    y0 := MY(yc) - lh;
+    bmp.Canvas.TextOut(MX(x), y0, s1);
+    bmp.Canvas.TextOut(MX(x), y0 + lh, s2);
+  end;
+
+begin
+  if (im_stop = nil) then exit;
+  W := im_stop.Width;
+  H := im_stop.Height;
+  if (W < 10) or (H < 10) then exit;
+  if (W = FBgW) and (H = FBgH) then exit;   // Groesse unveraendert
+  FBgW := W;
+  FBgH := H;
+
+  sx := W / 1123.0;
+  sy := H / 794.0;
+  showCU := not pn_hide_ctrl.Visible;
+  // Schrift gleichmaessig skalieren: Mittel aus Breite/Hoehe, aber nie breiter als Platz da ist
+  fs := Min(sx, Sqrt(sx * sy));
+
+  cGreen  := RGBToColor($00, $FF, $81);
+  cBlue   := RGBToColor($99, $CC, $FF);
+  cGray   := RGBToColor($C0, $C0, $C0);
+  cOrange := RGBToColor($FF, $99, $66);
+  cDark   := RGBToColor($66, $66, $66);
+  cTitle  := RGBToColor($C0, $C0, $C0);
+
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(W, H);
+    ox := 0;
+    oy := 0;
+
+    // Metalloberflaeche
+    if FMetal <> nil then
+      bmp.Canvas.StretchDraw(Rect(0, 0, MX(29.7), MY(21.907)), FMetal)
+    else
+      bmp.Canvas.GradientFill(Rect(0, 0, W, H), RGBToColor($A0, $A0, $A0),
+                              RGBToColor($60, $60, $60), gdVertical);
+
+    // Schatten
+    pass := 0;
+    ox := SHADOW_X;
+    oy := SHADOW_Y;
+    Shapes;
+    ox := 0;
+    oy := 0;
+
+    // Gestrichelte Trennlinien
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := cGray;
+    bmp.Canvas.Pen.Style := psClear;
+    for i := 0 to 1 do
+    begin
+      y := 0;
+      while y < 21.9 do
+      begin
+        if i = 0 then
+          bmp.Canvas.FillRect(MX(10.125), MY(y), Max(MX(10.225), MX(10.125) + 1), Max(MY(y + 0.197), MY(y) + 1))
+        else
+          bmp.Canvas.FillRect(MX(21.593), MY(y), Max(MX(21.693), MX(21.593) + 1), Max(MY(y + 0.197), MY(y) + 1));
+        y := y + 0.394;
+      end;
+    end;
+
+    // Formen
+    pass := 1;
+    Shapes;
+
+    // Weisse Linie mit Pfeil vom Akku ("= 0 ?" -> Steuerwerk)
+    bmp.Canvas.Pen.Style := psSolid;
+    bmp.Canvas.Pen.Color := clWhite;
+    bmp.Canvas.Pen.Width := Max(1, Round(fs));
+    bmp.Canvas.Line(MX(24.573), MY(9.306), MX(20.924 + 0.45), MY(9.306));
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.Pen.Width := 1;
+    bmp.Canvas.Polygon([Point(MX(20.924), MY(9.306)),
+                        Point(MX(20.924 + 0.45), MY(9.306 - 0.15)),
+                        Point(MX(20.924 + 0.45), MY(9.306 + 0.15))]);
+
+    // Beschriftungen
+    Txt('MEMORY', 4.887, 0.441, 14, cTitle);
+    Txt('CONTROL UNIT', 13.88, 0.441, 14, cTitle);
+    Txt('ARITHMETIC LOGIC UNIT', 22.687, 0.441, 14, cTitle);
+    Txt('Address Bus', 5.158, 1.8565, 26, clWhite);
+    Txt('Data Bus', 5.158, 19.9995, 26, clWhite);
+    Txt('RAM', 1.28, 3.824, 12, clWhite);
+    if showCU then Txt('Prg. Counter', 18.427, 8.41, 12, clWhite);
+    if showCU then Txt2('Instruction', 'Register', 14.012, 8.6475, 12, clWhite);
+    if showCU then Txt2('Micro', 'Code', 17.783, 13.6915, 12, clWhite);
+    Txt('Accumulator', 24.747, 7.817, 12, clWhite);
+    Txt('= 0 ?', 22.717, 8.35, 12, clWhite);
+
+    im_stop.Picture.Assign(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure Tfrm_gmain.DeferredScale(Data: PtrInt);
+begin
+  FBgW := 0;
+  ApplyScale;
+end;
+
+procedure Tfrm_gmain.FormResizeScale(Sender: TObject);
+begin
+  ApplyScale;
+end;
+
+procedure Tfrm_gmain.pb_LOAD_MPCClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.pb_LOAD_RAMClick(Sender: TObject);
+begin
+
+end;
+
+
+
+procedure Tfrm_gmain.pbResetClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.BlinkShape(the_shape:TShape);
+begin
+  tm_stop:=false;
+  tm_blink.Enabled:=true;
+  the_shape.visible:=true;
+  repeat
+    Application.ProcessMessages;
+    until tm_stop;
+  the_shape.visible:=false;
+end;
+
+
+procedure Tfrm_gmain.Button2Click(Sender: TObject);
+begin
+ BlinkShape(sh_INS_FDB);
+
+end;
+
+procedure Tfrm_gmain.CheckBox1Change(Sender: TObject);
+begin
+    pn_hide_ctrl.Visible:=not(checkbox1.checked); FBgW := 0; RenderBackground;
+end;
+
+procedure Tfrm_gmain.pb_NewClick(Sender: TObject);
+begin
+  RAM_Reset;
+  visualize;
+end;
+
+procedure Tfrm_gmain.pb_saveramClick(Sender: TObject);
+begin
+    tm_run.Enabled:=false;
+    if bonsai_mode
+    then begin
+         if sd_saverambonsai.Execute
+         then begin
+                   SAVE_RAM(sd_saverambonsai.filename);
+              end;
+         end
+    else begin
+         if sd_saveram.Execute
+         then begin
+              SAVE_RAM(sd_saveram.filename);
+              end
+         end;
+end;
+
+
+
+
+
+procedure Tfrm_gmain.bb_LoadRAMClick(Sender: TObject);
+var old_bonsai_mode : boolean;
+begin
+  old_bonsai_mode:=bonsai_mode;
+  tm_run.Enabled:=false;
+  if bonsai_mode
+  then od_openram.FilterIndex:=2
+  else od_openram.FilterIndex:=1;
+
+
+  if od_openram.Execute then
+     begin
+     if ExtractFileExt(od_openram.filename)='.ram'
+        then begin
+             bonsai_mode:=false;
+             LOAD_RAM(od_openram.filename);
+             end;
+     if ExtractFileExt(od_openram.filename)='.bij'
+        then begin
+             bonsai_mode:=true;
+             LOAD_RAM(od_openram.filename);
+             end;
+     if ExtractFileExt(od_openram.filename)='.bma'
+        then begin
+             bonsai_mode:=true;
+             LOAD_RAM_BONSAI(od_openram.filename);
+             end;
+
+
+     if old_bonsai_mode<>bonsai_mode
+        then ChangeMode(Sender);
+
+
+
+     visualize;
+     end;
+  visualize;
+end;
+
+procedure Tfrm_gmain.bb_MakroClick(Sender: TObject);
+var i : integer;
+begin
+    tm_run.Enabled:=false;
+  if macro_enabled
+  then begin
+       macro_enabled:=false;
+       sh_makro.visible:=false;
+       end
+  else begin
+       macro_enabled:=true;
+       sh_makro.visible:=true;
+       // Lösche den aktuellen Makrobefehl
+       macro_index:=se_address.value;
+       for i:=se_address.value to se_address.value+9 do
+          begin
+          MPM[i]:=0;
+          end;
+       ed_name.Text:=Upcase(ed_name.Text);
+       MC_Names[macro_index div 10]:=ed_name.Text;
+       visualize;
+       end;
+end;
+
+procedure Tfrm_gmain.bb_OptionsClick(Sender: TObject);
+var resultat : integer;
+    old_bonsai_mode : boolean;
+begin
+old_bonsai_mode:=bonsai_mode;
+if bonsai_mode=true
+   then frm_options.rg_inst_set.ItemIndex:=1
+   else frm_options.rg_inst_set.ItemIndex:=0;
+resultat:=frm_options.ShowModal;
+if resultat=mrOK then
+   begin
+     if frm_options.rg_inst_set.ItemIndex=1
+        then
+            begin
+            bonsai_mode:=true
+
+            end
+        else bonsai_mode:=false;
+     if bonsai_mode<>old_bonsai_mode
+        then begin
+             pb_NewClick(Sender);
+             ChangeMode(Sender);
+             end;
+
+   end;
+end;
+
+
+procedure Tfrm_gmain.pb_macro_resetclick(Sender: TObject);
+begin
+ tm_run.Enabled:=false;
+ ramzeiger:=0;
+  PC_CT:=0;
+ MPC_MC:=0;
+ MPC_OP:=0;
+ AB:=0;
+ DB_H :=0;
+ DB_L :=0;
+
+ RAM_AD :=0;
+ RAM_D :=0;
+
+ INS_OP :=0;
+ INS_AD :=0;
+
+
+ MPC_OP :=0;
+ MPC_MC :=0;
+
+ ALU_AC_H :=0;
+ ALU_AC_L :=0;
+
+  visualize;
+end;
+
+procedure Tfrm_gmain.BitBtn2Click(Sender: TObject);
+begin
+  checkbox1.Checked:=not(checkbox1.checked);
+  pn_hide_ctrl.Visible:=not(checkbox1.checked); FBgW := 0; RenderBackground;
+  //pb_microstep.enabled:=checkbox1.checked;
+  gb_microcode.Visible:=checkbox1.checked;
+  
+end;
+
+procedure Tfrm_gmain.Button1Click(Sender: TObject);
+begin
+  // beep;
+end;
+
+procedure Tfrm_gmain.ed_ABKeyPress(Sender: TObject; var Key: char);
+begin
+     if (ord(Key)=13) then pb_US_TABClick(Sender);
+end;
+
+procedure Tfrm_gmain.ed_DBKeyPress(Sender: TObject; var Key: char);
+begin
+   if (ord(Key)=13) then pb_US_TDBClick(Sender);
+end;
+
+procedure Tfrm_gmain.Image2Click(Sender: TObject);
+begin
+   pn_splash.Visible:=false;
+end;
+
+
+
+procedure Tfrm_gmain.lb_Bonsai_ModeClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.mi_insertClick(Sender: TObject);
+var i : integer;
+    endpunkt : integer;
+begin
+   i:=clicked_ramline;
+   // Laufe an die nächste 0-Zelle
+   while ram_h[i]+ram_l[i]<>0
+   do begin
+      inc(i)
+      end;
+   endpunkt:=i;
+   // Verschiebe den durchlaufenen Bereich um 1 nach hinten
+   for i:=endpunkt downto clicked_ramline+1
+   do begin
+      ram_h[i]:=ram_h[i-1];
+      ram_l[i]:=ram_l[i-1];
+      end;
+   // Nulle die angeklickte Zeile
+   ram_h[clicked_ramline]:=0;
+   ram_l[clicked_ramline]:=0;
+   visualize;
+   showmessage('Please check manually whether all address references are still correct');
+end;
+
+procedure Tfrm_gmain.mi_deleteClick(Sender: TObject);
+var i : integer;
+begin
+   i:=clicked_ramline;
+   // Laufe an die nächste 0-Zelle
+   while (ram_h[i+1]+ram_l[i+1]<>0) and (i<=998)
+   do begin
+      if i<=998
+      then begin
+            ram_h[i]:=ram_h[i+1];
+            ram_l[i]:=ram_l[i+1];
+           end;
+      inc(i)
+      end;
+   ram_h[i]:=0;
+   ram_l[i]:=0;
+   visualize;
+   showmessage('Please check manually whether all address references are still correct');
+end;
+
+
+
+
+
+procedure Tfrm_gmain.pb_macro_pauseClick(Sender: TObject);
+begin
+  tm_run.Enabled:=false;
+end;
+
+
+procedure Tfrm_gmain.pb_macro_runClick(Sender: TObject);
+begin
+  tm_run.Enabled:=true;
+end;
+
+
+
+
+
+
+procedure Tfrm_gmain.pb_macro_stepClick(Sender: TObject);
+  var ins_number : integer;
+begin
+if tm_stop=true then
+begin
+repeat
+ins_number:=MPM[10*MPC_OP+MPC_MC];
+execute_MC_Number(ins_number);
+if (ins_number<>5) and (ins_number<>7)
+      then MPC_INC; // Beim Neusetzen des Programmzählers darf nicht
+                    // gleich hochgezählt werden.
+until 10*MPC_OP+MPC_MC=0;
+visualize;
+//sg_RAM.Row:=PC_CT+1;
+ramzeiger:=PC_CT+1;
+ShowRAM;
+end;
+end;
+
+procedure Tfrm_gmain.pb_microstepClick(Sender: TObject);
+  var ins_number : integer;
+begin
+  tm_run.Enabled:=false;
+if tm_stop=true then
+begin
+ins_number:=MPM[10*MPC_OP+MPC_MC];
+execute_MC_Number_delayed(ins_number);
+if (ins_number<>5) and (ins_number<>7)
+      then MPC_INC; // Beim Neusetzen des Programmzählers darf nicht
+                    // gleich hochgezählt werden.
+
+// Beim Legen des PC auf den Adressbus muss die markierte Stelle im RAM geändert werden.
+if (ins_number=8) then
+   ramzeiger:=PC_CT+1;
+visualize;
+end;
+end;
+
+
+{procedure Tfrm_gmain.Button1Click(Sender: TObject);
+begin
+sg_ram.row:=33;
+end;}
+
+procedure Tfrm_gmain.bb_LOAD_MPMClick(Sender: TObject);
+var filename : string;
+    path : string;
+    torso:string;
+begin
+    tm_run.Enabled:=false;
+  if od_openmpm.Execute then
+     begin
+     path:=extractFileDir(od_openmpm.FileName);
+     filename:=extractFileName(od_openmpm.FileName);
+     torso:=copy(filename,1,pos('.mpc',filename)-1);
+     LOAD_MPC(path+'\'+torso+'.mpc');
+     LOAD_MC_Names(path+'\'+torso+'.nam');
+     visualize;
+     end;
+end;
+
+
+procedure Tfrm_gmain.bb_SAVE_MPMClick(Sender: TObject);
+var filename : string;
+    path : string;
+    torso:string;
+begin
+    tm_run.Enabled:=false;
+    if sd_savempm.Execute then
+     begin
+     path:=extractFileDir(sd_savempm.FileName);
+     filename:=extractFileName(sd_savempm.FileName);
+     torso:=copy(filename,1,pos('.mpc',filename)-1);
+     if (upcase(torso)<>'STANDARD') and  (upcase(torso)<>'STANDARD_BONSAI')
+     then begin
+          SAVE_MPC(path+'\'+torso+'.mpc');
+          SAVE_MC_Names(path+'\'+torso+'.nam');
+          end
+     else begin
+          Application.MessageBox('Standard micro codes are protected.', 'Message', 0);
+          end;
+     
+     visualize;
+     end;
+end;
+
+
+procedure Tfrm_gmain.mi_FileClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.pb_saveram_bonClick(Sender: TObject);
+var validstring : string;
+begin
+   tm_run.Enabled:=false;
+   if bonsai_mode
+   then begin
+        validstring:=valid_bonsai_program;
+        if validstring='valid'
+        then begin
+             if sd_saverambonsaibon.Execute
+             then SAVE_RAM_BONSAI(sd_saverambonsaibon.filename)
+             end
+        else ShowMessage(validstring);
+        end
+   else begin
+        ShowMessage('Only Programs in Bonsai Mode can be exported to Bonsai files');
+        end
+
+end;
+
+procedure Tfrm_gmain.pb_stoppClick(Sender: TObject);
+begin
+
+end;
+
+procedure Tfrm_gmain.pn_splashClick(Sender: TObject);
+begin
+  pn_splash.Visible:=false;
+end;
+
+procedure Tfrm_gmain.sb_speedChange(Sender: TObject);
+begin
+  tm_run.Interval:=1000 div sb_speed.Position;
+end;
+
+procedure Tfrm_gmain.sg_DRAMDrawCell(Sender: TObject; aCol, aRow: Integer;
+  aRect: TRect; aState: TGridDrawState);
+var s : string;
+begin
+if (ARow=sg_DRAM.Row) then begin
+    sg_DRAM.Canvas.Brush.Color := clSkyBlue;
+    sg_DRAM.Canvas.FillRect(aRect);
+    s:= sg_DRAM.Cells[ACol,ARow];
+    sg_DRAM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+
+    end;
+if (ACol>2) then begin
+    sg_DRAM.Canvas.Brush.Color := clSilver;
+    sg_DRAM.Canvas.FillRect(aRect);
+    s:= sg_DRAM.Cells[ACol,ARow];
+    sg_DRAM.Canvas.TextRect(ARect,ARect.Left+3,ARect.Top,s);
+end;
+
+end;
+
+
+
+
+procedure Tfrm_gmain.tm_makroTimer(Sender: TObject);
+begin
+  if blink then sh_makro.Brush.Color:=clred
+           else sh_makro.Brush.Color:=clyellow;
+  blink:=not blink;
+  
+end;
+
+procedure Tfrm_gmain.tm_runTimer(Sender: TObject);
+begin
+  pb_macro_stepClick(Sender);
+end;
+
+procedure Tfrm_gmain.tm_splashTimer(Sender: TObject);
+begin
+  pn_splash.Visible:=false;
+end;
+
+
+procedure Tfrm_gmain.ShowRAM;
+var i : integer;
+begin
+for i:=0 to 999 do
+  begin
+  sg_RAM.Cells[0,i+1]:=format('%3.3d:',[i]) ;
+  sg_RAM.Cells[1,i+1]:=format('%2.2d',[RAM_H[i]]) ;
+  sg_RAM.Cells[2,i+1]:=format('%3.3d',[RAM_L[i]]) ;
+  if (MC_Names[RAM_H[i]]<>'')
+  then begin
+       sg_RAM.CELLS[3,i+1]:=MC_Names[RAM_H[i]];
+       sg_RAM.Cells[4,i+1]:=format('%3.3d',[RAM_L[i]]) ;
+       end
+  else begin
+       sg_RAM.CELLS[3,i+1]:='';
+       sg_RAM.Cells[4,i+1]:='';
+       end;
+  sg_RAM.row:=ramzeiger;
+  end;
+for i:=0 to 999 do
+  begin
+  sg_DRAM.Cells[0,i]:=format('%3.3d:',[i]) ;
+  sg_DRAM.Cells[1,i]:=format('%2.2d',[RAM_H[i]]) ;
+  sg_DRAM.Cells[2,i]:=format('%3.3d',[RAM_L[i]]) ;
+  if (MC_Names[RAM_H[i]]<>'')
+  then begin
+       sg_DRAM.CELLS[3,i]:=MC_Names[RAM_H[i]];
+       sg_DRAM.Cells[4,i]:=format('%3.3d',[RAM_L[i]]) ;
+       end
+  else begin
+       sg_DRAM.CELLS[3,i]:='';
+       sg_DRAM.Cells[4,i]:='';
+       end;
+
+  sg_DRAM.row:=dramzeiger;
+  end;
+sg_DRAM.Repaint;
+end;
+
+
+procedure Tfrm_gmain.ShowMPM;
+var i : integer;
+begin
+//sg_MPM.ScrollBars:=ssNone;
+for i:=0 to 199 do
+  begin
+  sg_MPM.Cells[0,i+1]:=format('%3.3d',[i]) ;
+  sg_MPM.Cells[1,i+1]:=MC_Number_To_Name(MPM[i]);
+
+  if macro_enabled
+     then begin
+          sg_MPM.row:=macro_index+2;
+          sg_MPM.row:=macro_index+1;
+          end
+     else begin
+          sg_MPM.row:=MPC_OP*10+MPC_MC+1;
+          end;
+
+  
+  if i mod 10=0 then
+    begin
+    sg_MPM.Cells[0,i+1]:=sg_MPM.Cells[0,i+1]+':'+MC_Names[i div 10];
+    end;
+  sg_MPM.Cells[0,0+1]:='000:fetch';
+  end;
+end;
+
+
+procedure Tfrm_gmain.visualize;
+begin
+lb_AB.Caption:=format('%3.3d',[AB]);
+lb_RAM_AD.Caption:=lb_AB.Caption;
+lb_DB.Caption:=format('%2.2d %3.3d',[DB_H, DB_L]);
+lb_ACC_AC.Caption:=format('%2.2d %3.3d',[ALU_AC_H, ALU_AC_L]);
+lb_RAM_D.Caption:=format('%2.2d %3.3d',[RAM_H[AB], RAM_L[AB]]);
+lb_INS_OP.Caption:=format('%2.2d',[INS_OP]);
+lb_INS_AD.Caption:=format('%3.3d',[INS_AD]);
+lb_PC_CT.Caption:=format('%3.3d',[PC_CT]);
+lb_MPC_OP.Caption:=format('%2.2d',[MPC_OP]);
+lb_MPC_MC.Caption:=format('%1.1d',[MPC_MC]);
+lb_MPC_Name.Caption:=MC_Number_To_Name(MPM[10*MPC_OP+MPC_MC]);
+if ((ALU_AC_H=0) and (ALU_AC_L=0))
+   then sh_iszero.Brush.Color:=clyellow
+   else sh_iszero.Brush.Color:=clgray;
+ShowRam;
+ShowMPM;
+if bonsai_mode
+   then begin
+        lb_Bonsai_Mode.Visible:=true;
+        pb_SaveRAM_bon.Visible:=true;
+        pb_ACC_RST.Visible:=false;
+        pb_ACC_PLS.Visible:=false;
+        pb_ACC_MIN.Visible:=false;
+        end
+   else begin
+        lb_Bonsai_Mode.Visible:=false;
+        pb_SaveRAM_bon.Visible:=false;
+        pb_ACC_RST.Visible:=true;
+        pb_ACC_PLS.Visible:=true;
+        pb_ACC_MIN.Visible:=true;
+        end;
+end;
+
+
+
+procedure Tfrm_gmain.UserClick(Sender: TObject);
+begin
+if tm_stop=true then
+    begin
+    manuell:=true;
+    execute_MC_Number_delayed((Sender as TButton).tag);
+    manuell:=false;
+    visualize;
+    if macro_enabled then
+       begin
+       MPM[macro_index]:=(Sender as TButton).tag;
+       inc(macro_index);
+       sg_MPM.row:=macro_index+1;
+       end;
+    visualize;
+    end;
+end;
+
+
+initialization
+  {$I guido_main.lrs}
+
+end.
+
