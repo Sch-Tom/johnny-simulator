@@ -15,6 +15,16 @@ FPC: 2.6.0
 
 The Program is licensed under the GNU GPLv3.
 
+MODIFIED VERSION ("responsive version"), November 2026:
+- responsive layout: window, toolbar, grids, fonts and icons scale
+- background drawn as vector graphics instead of a stretched bitmap
+- DPI awareness, new high-resolution icons, standard micro code
+  embedded in the exe, splash screen disabled
+- modern design ("Modern hell"): light background, GDI+, Segoe UI/Consolas
+- license notice in the title bar, license info window on F1
+The simulation logic itself is unchanged. The modifications are
+licensed under the GNU GPLv3 as well.
+
 // =========================================================================
 
 WARNING:
@@ -243,6 +253,9 @@ type
     procedure ApplyScale;
     procedure FormResizeScale(Sender: TObject);
     procedure DeferredScale(Data: PtrInt);
+    // Lizenzhinweise (GPL v3, Abschnitt 5d)
+    procedure ShowLegalInfo;
+    procedure FormKeyDownInfo(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     // Hintergrund als Vektorgrafik (statt gestrecktem Bild)
     FMetal: TJPEGImage;
@@ -1472,6 +1485,10 @@ visualize;
 pn_splash.Visible:=false;   // Startbild deaktiviert
 tm_splash.Enabled:=false;
 lb_Address1.Visible:=false;  // ungenutztes Label aus dem Original
+// Lizenzhinweise (GPL v3, Abschnitt 5d): Titelleiste + Info-Fenster mit F1
+Caption := 'Johnny 1.01 (modified 2026) -- (C) 2009-2014 Peter Dauscher -- GNU GPL v3, no warranty -- F1: info';
+KeyPreview := True;
+OnKeyDown := @FormKeyDownInfo;
 bonsai_mode:=false;
 
 // Metalltextur fuer den Hintergrund laden (eingebettet als Ressource METALL)
@@ -2139,6 +2156,33 @@ begin
   sb_speed.Position := FSpeedBar.Position;
   sb_speedChange(sb_speed);
 end;
+// =============================================================
+// Lizenzhinweise (GPL v3, Abschnitt 5d)
+
+procedure Tfrm_gmain.ShowLegalInfo;
+begin
+  ShowMessage('Johnny 1.01 - responsive version'#13#10#13#10 +
+    'Original program: Copyright (C) 2009-2014 Peter Dauscher'#13#10 +
+    'Modified in November 2026:'#13#10'responsive layout, vector background, high-DPI support,'#13#10'new icons, modern design.'#13#10#13#10 +
+    'This program is free software: you can redistribute it and/or modify '#13#10 +
+    'it under the terms of the GNU General Public License version 3 as '#13#10 +
+    'published by the Free Software Foundation.'#13#10#13#10 +
+    'This program is distributed in the hope that it will be useful, '#13#10 +
+    'but WITHOUT ANY WARRANTY; without even the implied warranty of '#13#10 +
+    'MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.'#13#10#13#10 +
+    'License text: LICENSE.txt in the source code or'#13#10 +
+    'https://www.gnu.org/licenses/gpl-3.0.html');
+end;
+
+procedure Tfrm_gmain.FormKeyDownInfo(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = $70 then   // F1
+  begin
+    Key := 0;
+    ShowLegalInfo;
+  end;
+end;
+
 procedure Tfrm_gmain.DeferredScale(Data: PtrInt);
 begin
   FBgW := 0;

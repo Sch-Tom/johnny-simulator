@@ -163,6 +163,22 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
 - `ApplyTheme` setzt Farben und Schriften, gestaltet die drei Tabellen und
   ersetzt die alte Bildlaufleiste durch einen `TTrackBar` (`SpeedBarChange`).
 
+## Lizenzhinweise im Programm
+
+Die GPL v3 verlangt in Abschnitt 5d, dass ein Programm mit Oberfläche die
+rechtlichen Hinweise anzeigt. Weil das Startbild abgeschaltet ist, übernehmen
+das jetzt zwei andere Stellen:
+
+- `FormCreate` setzt die Titelleiste auf Copyright, „GNU GPL v3, no warranty“
+  und „F1: info“.
+- `FormKeyDownInfo` fängt die Taste F1 ab (`KeyPreview`) und ruft
+  `ShowLegalInfo` auf. Das zeigt den vollständigen Hinweis in einem
+  Meldungsfenster.
+
+Die Texte sind auf Englisch und enthalten nur ASCII-Zeichen. So bleiben sie in
+der nicht-UTF-8-kodierten Quelldatei korrekt, und sie passen zur übrigen,
+englischen Oberfläche.
+
 ## Unterschiede zwischen den beiden Versionen
 
 Die Quelldateien unterscheiden sich nur in `guido_main.pas`, `johnny.manifest`

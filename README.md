@@ -46,7 +46,10 @@ Beide Versionen:
   (`hd_*.png`), dazu ein neues Programm-Icon (`johnny.ico`).
 - **Eigenständige exe:** `standard.mpc/.nam` und `standard_bonsai.mpc/.nam`
   sind in die exe eingebettet. Die exe läuft auch ohne Begleitdateien.
-- Startbild (Splash) deaktiviert.
+- Startbild (Splash) deaktiviert. Stattdessen zeigt die **Titelleiste** Copyright,
+  Lizenz und Gewährleistungsausschluss, und **F1** öffnet ein Info-Fenster mit
+  dem vollständigen Lizenzhinweis.
+- Änderungsvermerk im Kopf von `guido_main.pas` (beide Versionen).
 
 Nur `Programm/` (modernes Design):
 
@@ -83,6 +86,19 @@ powershell -ExecutionPolicy Bypass -File tools\make_icons.ps1 -outDir Programm
 Für die klassische Version gibt es `tools\make_icons_klassisch.ps1`. Dort sitzt
 das Ctrl-Icon weiter rechts, weil der Ctrl-Button dort zusätzlich ein
 Kontrollkästchen hat.
+
+## Lizenz und Gewährleistung
+
+Johnny ist freie Software. Du darfst das Programm unter den Bedingungen der
+GNU General Public License Version 3 weitergeben und verändern. Den vollständigen
+Lizenztext findest du in [`LICENSE.txt`](LICENSE.txt).
+
+Das Programm wird **ohne jede Gewährleistung** bereitgestellt, auch ohne die
+stillschweigende Gewährleistung der Marktreife oder der Eignung für einen
+bestimmten Zweck (siehe Abschnitte 15 und 16 der Lizenz).
+
+- Original: Copyright © 2009–2014 Peter Dauscher
+- Änderungen: November 2026, ebenfalls unter der GPL v3
 
 ## Hinweis zu Dateien und Zeichensatz
 
