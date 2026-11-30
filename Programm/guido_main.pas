@@ -1319,26 +1319,30 @@ if ((ARow=sg_RAM.Row) and (ACol>2)) then begin
 
 end;
 
+// Mausrad: nur die Ansicht scrollen, die markierte Zeile (Programmzaehler) bleibt
+procedure ScrollGridView(g: TStringGrid; delta: integer);
+var neu, maxTop: integer;
+begin
+  maxTop := g.RowCount - g.VisibleRowCount;
+  if maxTop < g.FixedRows then maxTop := g.FixedRows;
+  neu := g.TopRow + delta;
+  if neu > maxTop then neu := maxTop;
+  if neu < g.FixedRows then neu := g.FixedRows;
+  g.TopRow := neu;
+end;
+
 procedure Tfrm_gmain.sg_RAMMouseWheelDown(Sender: TObject; Shift: TShiftState;
   MousePos: TPoint; var Handled: Boolean);
-  var zwischen : integer;
 begin
-   zwischen:=sg_RAM.row;
-   sg_RAM.Row:=990;
-   sg_RAM.repaint;
-   sg_ram.row:=zwischen;
-
+  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), 3);
+  Handled := True;
 end;
 
 procedure Tfrm_gmain.sg_RAMMouseWheelUp(Sender: TObject; Shift: TShiftState;
   MousePos: TPoint; var Handled: Boolean);
-var zwischen : integer;
 begin
-   zwischen:=sg_RAM.row;
-   sg_RAM.Row:=990;
-   sg_RAM.repaint;
-   sg_ram.row:=zwischen;
-
+  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), -3);
+  Handled := True;
 end;
 
 
@@ -2135,6 +2139,9 @@ begin
   StyleGrid(sg_RAM);
   StyleGrid(sg_DRAM);
   StyleGrid(sg_MPM);
+  // Mausrad im Mikroprogramm-Speicher wie im RAM: Ansicht scrollen statt Zeile wechseln
+  sg_MPM.OnMouseWheelDown := @sg_RAMMouseWheelDown;
+  sg_MPM.OnMouseWheelUp := @sg_RAMMouseWheelUp;
 
   // Geschwindigkeit: moderner Schieberegler statt alter Bildlaufleiste
   FSpeedBar := TTrackBar.Create(Self);
