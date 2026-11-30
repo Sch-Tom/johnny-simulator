@@ -160,8 +160,41 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
 - `RenderBackground` zeichnet Busse, Pfeile, Karten und Beschriftungen über eine
   kleine eigene GDI+-Anbindung (`gdiplus.dll`). Die Koordinaten sind in cm aus
   `Graphiken/Hintergrund.odg` übernommen (Seite 2, `K = 1123 / 29.7` Pixel pro cm).
-- `ApplyTheme` setzt Farben und Schriften, gestaltet die drei Tabellen und
-  ersetzt die alte Bildlaufleiste durch einen `TTrackBar` (`SpeedBarChange`).
+- `ApplyTheme` setzt einmalig Schriften, gestaltet die drei Tabellen, ersetzt
+  die alte Bildlaufleiste durch einen `TTrackBar` (`SpeedBarChange`) und legt
+  den Umschalter `FThemeBtn` an. Die Überschriften der Gruppenrahmen
+  („Macro Code“, „Micro Code“) sind eigene Panels (`MakeGroupTitle`), weil
+  Windows die Schriftfarbe von Gruppenrahmen ignoriert.
+
+### Dark Mode
+
+- `FDark` bzw. die globale Variable `DarkModeOn` speichern das aktuelle Design.
+  `TC(hell, dunkel)` und `TCA(...)` (ARGB für GDI+) liefern die passende Farbe.
+  Alle Zeichenroutinen (`RenderBackground`, `sg_*DrawCell`) nutzen diese Funktionen.
+- `ApplyColors` setzt alle Farben, tauscht das Ctrl-Icon (`HD_BITBTN2` bzw.
+  `HD_BITBTN2_DARK`) und zeichnet den Hintergrund neu.
+- `ThemeNative` schaltet die Windows-eigenen Teile um: dunkle Titelleiste
+  (`DwmSetWindowAttribute`, Attribut 20), Buttons und Bildlaufleisten
+  (`SetWindowTheme` mit `DarkMode_Explorer`/`DarkMode_CFD`,
+  `AllowDarkModeForWindow`) und Kontextmenüs (`SetPreferredAppMode`).
+  Die beiden letzten Funktionen sind undokumentiert und werden über ihre
+  Ordinalzahlen 133/135/136 aus `uxtheme.dll` importiert (ab Windows 10 1903).
+- `ThemeDialog` passt das Fenster „Edit RAM Line“ vor dem Öffnen an.
+  `Johnny Options` bleibt hell, weil die Auswahlknöpfe dort keine helle Schrift
+  bekommen.
+- `ThemeBtnClick` (auch per F2 aus `FormKeyDownInfo`) schaltet um und speichert
+  die Wahl in `%LOCALAPPDATA%\Johnny\johnny.ini`. `FormCreate` liest sie vor
+  `ApplyTheme`.
+
+### RAM-Tabelle
+
+- `sg_RAMDrawCell` zeichnet jede Zelle selbst. Nur die aktuelle Zeile ist gelb.
+- Bereichsauswahl (`goRangeSelect`) ist aus.
+- Das Eingabefenster öffnet erst beim Loslassen der Maus (`OnMouseUp`). Beim
+  Öffnen in `OnMouseDown` blieb die Tabelle sonst im Zustand „Maus gedrückt“
+  und wählte beim Bewegen weiter Zellen aus.
+- Nach Auswahl und Scrollen (`OnSelection`, `OnTopLeftChanged`) wird die ganze
+  Tabelle neu gezeichnet.
 
 ## Lizenzhinweise im Programm
 
@@ -181,8 +214,9 @@ englischen Oberfläche.
 
 ## Unterschiede zwischen den beiden Versionen
 
-Die Quelldateien unterscheiden sich nur in `guido_main.pas`, `johnny.manifest`
-und dem Icon `hd_BitBtn2.png`. Rechnermodell, Simulation, Dateiformate,
+Die Quelldateien unterscheiden sich nur in `guido_main.pas`, `guido.rc`,
+`johnny.manifest` und den Icons `hd_BitBtn2.png`/`hd_BitBtn2_dark.png`.
+Dark Mode und die Korrekturen an der RAM-Tabelle gibt es nur in `Programm/`. Rechnermodell, Simulation, Dateiformate,
 `StdFile` und das responsive Layout (`RecordLayout`, `ApplyScale`,
 `ScaleGlyph`) sind in beiden Versionen gleich.
 

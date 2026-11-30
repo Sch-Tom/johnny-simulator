@@ -55,6 +55,12 @@ Nur `Programm/` (modernes Design):
 
 - Heller Hintergrund mit Karten, geglättete Formen (GDI+), Windows-11-Bedienelemente,
   Schriften Consolas/Segoe UI, flache Tabellen, Schieberegler für die Geschwindigkeit.
+- **Dark Mode:** Der Button ☾/☀ rechts neben „Ctrl“ oder die Taste **F2**
+  schaltet zwischen hellem und dunklem Design um. Die Wahl wird in
+  `%LOCALAPPDATA%\Johnny\johnny.ini` gespeichert. Dunkel werden auch
+  Titelleiste, Windows-Buttons, Bildlaufleisten und das Fenster „Edit RAM Line“.
+- **RAM-Tabelle:** Keine blauen Mehrfachauswahlen und keine gelben Reste mehr
+  beim Bearbeiten, Bewegen der Maus und Scrollen.
 
 Die eigentliche Simulationslogik ist unverändert.
 

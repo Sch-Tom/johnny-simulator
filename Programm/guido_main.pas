@@ -21,6 +21,8 @@ MODIFIED VERSION ("responsive version"), November 2026:
 - DPI awareness, new high-resolution icons, standard micro code
   embedded in the exe, splash screen disabled
 - modern design ("Modern hell"): light background, GDI+, Segoe UI/Consolas
+- switchable dark mode (button next to Ctrl or F2, setting is saved)
+- RAM table: no stray selection or highlight remnants
 - license notice in the title bar, license info window on F1
 The simulation logic itself is unchanged. The modifications are
 licensed under the GNU GPLv3 as well.
@@ -255,6 +257,9 @@ type
     procedure DeferredScale(Data: PtrInt);
     // Lizenzhinweise (GPL v3, Abschnitt 5d)
     procedure ShowLegalInfo;
+    // RAM-Tabelle: nach Auswahl/Scrollen komplett neu zeichnen
+    procedure GridSelectionRepaint(Sender: TObject; aCol, aRow: Integer);
+    procedure GridTopLeftRepaint(Sender: TObject);
     procedure FormKeyDownInfo(Sender: TObject; var Key: Word; Shift: TShiftState);
   private
     // Hintergrund als Vektorgrafik (statt gestrecktem Bild)
@@ -268,12 +273,21 @@ type
     FSpeedBar: TTrackBar;
     procedure ApplyTheme;
     procedure SpeedBarChange(Sender: TObject);
+  private
+    // Dark Mode (Umschalter in der Werkzeugleiste oder F2)
+    FDark: boolean;
+    FThemeBtn: TBitBtn;
+    FTextCtrls: TList;
+    FGbMacroLbl, FGbMicroLbl: TPanel;   // Ueberschriften der Gruppenrahmen
+    procedure ApplyColors;
+    procedure ThemeBtnClick(Sender: TObject);
   public
     { public declarations }
   end; 
 
 var
   frm_gmain: Tfrm_gmain;
+  DarkModeOn: boolean = false;   // aktuelles Design (auch fuer Dialogfenster)
 
   // =============================================================
   // Variablen
@@ -363,10 +377,12 @@ var
 
   
   
+procedure ThemeDialog(F: TCustomForm);
+
 implementation
 
 uses
-  IntfGraphics, FPImage, GraphType;
+  IntfGraphics, FPImage, GraphType, IniFiles;
 
 type
   TControlHack = class(TControl);
@@ -407,6 +423,100 @@ function GdipDrawLine(graphics, pen: Pointer; x1, y1, x2, y2: Single): Integer; 
 function GdipFillRectangle(graphics, brush: Pointer; x, y, w, h: Single): Integer; stdcall; external GDIP;
 function GdipTranslateWorldTransform(graphics: Pointer; dx, dy: Single; order: Integer): Integer; stdcall; external GDIP;
 function GdipResetWorldTransform(graphics: Pointer): Integer; stdcall; external GDIP;
+
+// ---- Dark Mode: Windows-Funktionen fuer dunkle Titelleiste und Bedienelemente ----
+function DM_SetWindowTheme(hwnd: PtrUInt; subApp, subId: PWideChar): LongInt; stdcall; external 'uxtheme.dll' name 'SetWindowTheme';
+function DM_AllowDarkModeForWindow(hwnd: PtrUInt; allow: LongBool): LongBool; stdcall; external 'uxtheme.dll' index 133;
+function DM_SetPreferredAppMode(mode: LongInt): LongInt; stdcall; external 'uxtheme.dll' index 135;
+procedure DM_FlushMenuThemes; stdcall; external 'uxtheme.dll' index 136;
+function DM_DwmSetWindowAttribute(hwnd: PtrUInt; attr: LongWord; pv: Pointer; cb: LongWord): LongInt; stdcall; external 'dwmapi.dll' name 'DwmSetWindowAttribute';
+function DM_SetWindowPos(hwnd, after: PtrUInt; x, y, cx, cy: LongInt; flags: LongWord): LongBool; stdcall; external 'user32.dll' name 'SetWindowPos';
+function DM_InvalidateRect(hwnd: PtrUInt; r: Pointer; erase: LongBool): LongBool; stdcall; external 'user32.dll' name 'InvalidateRect';
+
+// Farbe je nach Design: hell oder dunkel
+function TC(light, dark: TColor): TColor;
+begin
+  if DarkModeOn then Result := dark else Result := light;
+end;
+
+// Windows-eigene Bedienelemente (Buttons, Bildlaufleisten, Eingabefelder,
+// Titelleiste, Kontextmenue) hell oder dunkel darstellen
+procedure ThemeNative(W: TWinControl);
+var
+  i: integer;
+  c: TControl;
+  v: LongBool;
+  theme: PWideChar;
+begin
+  for i := 0 to W.ControlCount - 1 do
+  begin
+    c := W.Controls[i];
+    if not (c is TWinControl) then continue;
+    if (c is TButton) or (c is TBitBtn) or (c is TCustomGrid) or (c is TCustomEdit) or
+       (c is TCustomComboBox) or (c is TTrackBar) or (c is TCustomSpinEdit) then
+    begin
+      if (c is TCustomEdit) or (c is TCustomComboBox) or (c is TCustomSpinEdit) then
+        theme := 'DarkMode_CFD'
+      else
+        theme := 'DarkMode_Explorer';
+      try
+        DM_AllowDarkModeForWindow(TWinControl(c).Handle, DarkModeOn);
+        if DarkModeOn then
+          DM_SetWindowTheme(TWinControl(c).Handle, theme, nil)
+        else
+          DM_SetWindowTheme(TWinControl(c).Handle, 'Explorer', nil);
+        DM_InvalidateRect(TWinControl(c).Handle, nil, True);
+      except
+      end;
+    end;
+    ThemeNative(TWinControl(c));
+  end;
+  if W is TCustomForm then
+  try
+    v := DarkModeOn;
+    if DarkModeOn then DM_SetPreferredAppMode(2) else DM_SetPreferredAppMode(3);
+    DM_FlushMenuThemes;
+    DM_AllowDarkModeForWindow(W.Handle, DarkModeOn);
+    DM_DwmSetWindowAttribute(W.Handle, 20, @v, SizeOf(v));   // dunkle Titelleiste
+    // Rahmen neu zeichnen: SWP_NOSIZE or SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_FRAMECHANGED
+    DM_SetWindowPos(W.Handle, 0, 0, 0, 0, 0, $37);
+  except
+  end;
+end;
+
+// Dialogfenster (z. B. RAM-Zeile bearbeiten) an das Design anpassen
+procedure ThemeDialog(F: TCustomForm);
+var
+  i: integer;
+  c: TControl;
+begin
+  F.Color := TC(clDefault, RGBToColor($17, $21, $33));
+  for i := 0 to F.ControlCount - 1 do
+  begin
+    c := F.Controls[i];
+    // Beschriftungen hell; die Adresse steht auf gelbem Grund und bleibt schwarz
+    if (c is TLabel) and (c.Name <> 'lb_Address') then
+      TLabel(c).Font.Color := TC(clBlack, RGBToColor($E2, $E8, $F0));
+    if c is TCustomComboBox then
+    begin
+      TCustomComboBox(c).Color := TC(clWindow, RGBToColor($0F, $17, $2A));
+      TControlHack(c).Font.Color := TC(clBlack, RGBToColor($E2, $E8, $F0));
+    end;
+  end;
+  ThemeNative(F);
+end;
+
+// Datei, in der das gewaehlte Design gespeichert wird
+function ThemeIniName: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Johnny\johnny.ini';
+end;
+
+// ARGB-Farbe je nach Design
+function TCA(light, dark: Cardinal): Cardinal;
+begin
+  if DarkModeOn then Result := dark else Result := light;
+end;
 
 // Liefert den Pfad einer Standarddatei (Mikrocode / Befehlsnamen).
 // Reihenfolge: aktueller Ordner, Ordner der exe, sonst wird die in der exe
@@ -1261,10 +1371,10 @@ procedure Tfrm_gmain.sg_MPMDrawCell(Sender: TObject; aCol, aRow: Integer;
 var s : string;
 begin
   if (ARow=sg_MPM.Row) then begin
-    sg_MPM.Canvas.Brush.Color := RGBToColor($FF, $F1, $B8);   // aktuelle Zeile
+    sg_MPM.Canvas.Brush.Color := TC(RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12));   // aktuelle Zeile
     sg_MPM.Canvas.FillRect(aRect);
     // Hier kommt der Versuch
-    sg_MPM.Font.Color:= clBlack;
+    sg_MPM.Canvas.Font.Color := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
     s:= sg_MPM.Cells[ACol,ARow];
     sg_MPM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_MPM.Canvas.TextHeight('Ag')) div 2,s);
     // Ende Versuch
@@ -1289,34 +1399,26 @@ end;
 
 procedure Tfrm_gmain.sg_RAMDrawCell(Sender: TObject; aCol, aRow: Integer;
   aRect: TRect; aState: TGridDrawState);
+// Jede Zelle komplett selbst zeichnen: keine blaue Windows-Auswahl,
+// keine weisse Schrift, nur die aktuelle Zeile wird gelb markiert.
 var s : string;
+    cv : TCanvas;
 begin
-
-if ((ACol>2) and (ARow>0)) then
-   begin
-    sg_RAM.Canvas.Brush.Color := RGBToColor($F4, $F6, $F9);
-    sg_RAM.Canvas.FillRect(aRect);
-    s:= sg_RAM.Cells[ACol,ARow];
-    sg_RAM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_RAM.Canvas.TextHeight('Ag')) div 2,s);
-
-   end;
-
-if ((ARow=sg_RAM.Row) and (ACol<=2)) then begin
-    sg_RAM.Canvas.Brush.Color := RGBToColor($FF, $F1, $B8);   // aktuelle Zeile
-    sg_RAM.Canvas.FillRect(aRect);
-
-    s:= sg_RAM.Cells[ACol,ARow];
-    sg_RAM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_RAM.Canvas.TextHeight('Ag')) div 2,s);
-
-    end;
-if ((ARow=sg_RAM.Row) and (ACol>2)) then begin
-    sg_RAM.Canvas.Brush.Color := RGBToColor($FB, $E7, $A0);
-    sg_RAM.Canvas.FillRect(aRect);
-    s:= sg_RAM.Cells[ACol,ARow];
-    sg_RAM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_RAM.Canvas.TextHeight('Ag')) div 2,s);
-
-    end;
-
+  if ARow = 0 then exit;                      // Kopfzeile: Standard
+  cv := sg_RAM.Canvas;
+  if ARow = sg_RAM.Row then
+    begin
+    if ACol <= 2 then cv.Brush.Color := TC(RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12))   // aktuelle Zeile
+    else cv.Brush.Color := TC(RGBToColor($FB, $E7, $A0), RGBToColor($5A, $47, $14));
+    end
+  else if ACol = 0 then cv.Brush.Color := sg_RAM.FixedColor
+  else if ACol > 2 then cv.Brush.Color := TC(RGBToColor($F4, $F6, $F9), RGBToColor($1A, $25, $38))
+  else cv.Brush.Color := sg_RAM.Color;
+  cv.Brush.Style := bsSolid;
+  cv.Font.Color := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
+  cv.FillRect(aRect);
+  s := sg_RAM.Cells[ACol,ARow];
+  cv.TextRect(ARect, ARect.Left+4, (ARect.Top+ARect.Bottom-cv.TextHeight('Ag')) div 2, s);
 end;
 
 // Mausrad: nur die Ansicht scrollen, die markierte Zeile (Programmzaehler) bleibt
@@ -1380,6 +1482,7 @@ then begin
            frm_ramline.cb_makro.ItemIndex:=3;
            frm_ramline.befehlsnummer:=RAM_H[clicked_ramline];
 
+           ThemeDialog(frm_ramline);
            frm_ramline.ShowModal;
            if frm_ramline.resultat <> mrcancel then
              begin
@@ -1515,6 +1618,19 @@ FillChar(gsi, SizeOf(gsi), 0);
 gsi.GdiplusVersion := 1;
 FGdipOK := GdiplusStartup(FGdipToken, @gsi, nil) = 0;
 
+// Gespeichertes Design (hell/dunkel) laden
+FDark := false;
+try
+  with TIniFile.Create(ThemeIniName) do
+  try
+    FDark := ReadBool('Design', 'Dark', false);
+  finally
+    Free;
+  end;
+except
+end;
+DarkModeOn := FDark;
+
 // Modernes Design (Farben, Schriften, Regler) - vor dem Merken des Layouts
 ApplyTheme;
 
@@ -1570,7 +1686,9 @@ begin
       FLayout[n].Glyph := TBitmap.Create;
       FLayout[n].Glyph.Assign(TBitBtn(c).Glyph);
       resname := 'HD_' + UpperCase(c.Name);
-      if FindResource(HInstance, PChar(resname), PChar(10)) <> 0 then
+      // im dunklen Modus Icon-Variante mit heller Schrift (falls vorhanden)
+      if DarkModeOn and (FindResource(HInstance, PChar(resname + '_DARK'), PChar(10)) <> 0) then
+        resname := resname + '_DARK';      if FindResource(HInstance, PChar(resname), PChar(10)) <> 0 then
       begin
         png := TPortableNetworkGraphic.Create;
         rs := TResourceStream.Create(HInstance, resname, PChar(10));
@@ -1798,7 +1916,7 @@ var
     begin
       e := i * MaxF(1.0, fs * 1.6);
       p := RRect(x - e * 0.5, y - e * 0.2, w + e, h + e * 0.9, r + e * 0.5);
-      FillP(p, ARGB(strength, 15, 23, 42));
+      FillP(p, TCA(ARGB(strength, 15, 23, 42), ARGB(strength * 2, 0, 0, 0)));
       GdipDeletePath(p);
     end;
   end;
@@ -1877,8 +1995,8 @@ var
     r := MaxF(2, 7 * fs);
     SoftShadow(PX(x), PY(y), PX(x + w) - PX(x), PY(y + h) - PY(y), r, 9);
     p := RRect(PX(x), PY(y), PX(x + w) - PX(x), PY(y + h) - PY(y), r);
-    FillGrad(p, PY(y), PY(y + h), ARGB(255, $FF, $FF, $FF), ARGB(255, $F1, $F5, $F9));
-    StrokeP(p, ARGB(255, $CB, $D5, $E1), MaxF(1, fs));
+    FillGrad(p, PY(y), PY(y + h), TCA(ARGB(255, $FF, $FF, $FF), ARGB(255, $26, $34, $49)), TCA(ARGB(255, $F1, $F5, $F9), ARGB(255, $1E, $29, $3B)));
+    StrokeP(p, TCA(ARGB(255, $CB, $D5, $E1), ARGB(255, $3B, $4A, $61)), MaxF(1, fs));
     GdipDeletePath(p);
   end;
 
@@ -1888,8 +2006,8 @@ var
     p: Pointer;
   begin
     p := RRect(PX(x), PY(y), PX(x + w) - PX(x), PY(y + h) - PY(y), MaxF(1, 3 * fs));
-    FillP(p, ARGB(255, $FF, $FF, $FF));
-    StrokeP(p, ARGB(255, $E2, $E8, $F0), MaxF(1, fs));
+    FillP(p, TCA(ARGB(255, $FF, $FF, $FF), ARGB(255, $12, $1B, $2B)));
+    StrokeP(p, TCA(ARGB(255, $E2, $E8, $F0), ARGB(255, $33, $41, $55)), MaxF(1, fs));
     GdipDeletePath(p);
   end;
 
@@ -1904,8 +2022,8 @@ var
     w := PX(x1) - x; h := PY(20.93) - y;
     SoftShadow(x, y, w, h, r, 6);
     p := RRect(x, y, w, h, r);
-    FillP(p, ARGB(255, $FF, $FF, $FF));
-    StrokeP(p, ARGB(255, $E3, $E8, $EF), MaxF(1, fs));
+    FillP(p, TCA(ARGB(255, $FF, $FF, $FF), ARGB(255, $17, $21, $33)));
+    StrokeP(p, TCA(ARGB(255, $E3, $E8, $EF), ARGB(255, $26, $32, $44)), MaxF(1, fs));
     GdipDeletePath(p);
   end;
 
@@ -1961,8 +2079,8 @@ begin
   cBlue0  := ARGB(255, $93, $C9, $FF);  cBlue1  := ARGB(255, $5B, $A3, $F5);
   cGreen0 := ARGB(255, $5E, $E6, $A8);  cGreen1 := ARGB(255, $1F, $C2, $7A);
   cOr0    := ARGB(255, $FD, $B0, $7A);  cOr1    := ARGB(255, $F9, $7C, $2F);
-  cLabel  := RGBToColor($33, $41, $55);
-  cTitle  := RGBToColor($64, $74, $8B);
+  cLabel  := TC(RGBToColor($33, $41, $55), RGBToColor($CB, $D5, $E1));
+  cTitle  := TC(RGBToColor($64, $74, $8B), RGBToColor($7C, $8B, $A1));
 
   bmp := TBitmap.Create;
   try
@@ -1975,10 +2093,10 @@ begin
 
       // Seitenhintergrund: heller Verlauf
       a.X := 0; a.Y := -1; b.X := 0; b.Y := H + 1;
-      GdipCreateLineBrush(@a, @b, ARGB(255, $F3, $F6, $FA), ARGB(255, $E5, $EA, $F1), 3, br);
+      GdipCreateLineBrush(@a, @b, TCA(ARGB(255, $F3, $F6, $FA), ARGB(255, $0B, $12, $20)), TCA(ARGB(255, $E5, $EA, $F1), ARGB(255, $0F, $17, $2A)), 3, br);
       GdipFillRectangle(gr, br, 0, 0, W, H);
       GdipDeleteBrush(br);
-      GdipCreatePen1(ARGB(255, $DD, $E3, $EA), 1, 2, pen);   // Trennlinie zur Werkzeugleiste
+      GdipCreatePen1(TCA(ARGB(255, $DD, $E3, $EA), ARGB(255, $1E, $29, $3B)), 1, 2, pen);   // Trennlinie zur Werkzeugleiste
       GdipDrawLine(gr, pen, 0, 0.5, W, 0.5);
       GdipDeletePen(pen);
 
@@ -2007,7 +2125,7 @@ begin
       Inner(2.394, 4.565, 7.152, 10.817);                                       // RAM innen
 
       // "= 0 ?"-Lampe und Verbindung zum Steuerwerk
-      GdipCreatePen1(ARGB(255, $94, $A3, $B8), MaxF(1, 1.3 * fs), 2, pen);
+      GdipCreatePen1(TCA(ARGB(255, $94, $A3, $B8), ARGB(255, $64, $74, $8B)), MaxF(1, 1.3 * fs), 2, pen);
       GdipDrawLine(gr, pen, PX(24.573), PY(9.306), PX(20.924 + 0.4), PY(9.306));
       GdipDeletePen(pen);
       pts[0].X := PX(20.924);        pts[0].Y := PY(9.306);
@@ -2015,11 +2133,11 @@ begin
       pts[2].X := PX(20.924 + 0.45); pts[2].Y := PY(9.306) + PX(0.15);
       GdipCreatePath(0, p);
       GdipAddPathPolygon(p, @pts[0], 3);
-      FillP(p, ARGB(255, $94, $A3, $B8));
+      FillP(p, TCA(ARGB(255, $94, $A3, $B8), ARGB(255, $64, $74, $8B)));
       GdipDeletePath(p);
       p := RRect(PX(22.504), PY(8.79), PX(23.812) - PX(22.504), PY(9.824) - PY(8.79), MaxF(2, 6 * fs));
       DropShadow(p);
-      FillP(p, ARGB(255, $64, $74, $8B));
+      FillP(p, TCA(ARGB(255, $64, $74, $8B), ARGB(255, $47, $55, $69)));
       GdipDeletePath(p);
 
       // Address Bus mit Pfeilen
@@ -2054,10 +2172,9 @@ begin
   end;
 end;
 
-// Farben, Schriften und Regler im Design "Modern hell"
+// Schriften, Regler und einmalige Einstellungen des modernen Designs.
+// Die Farben setzt ApplyColors (hell oder dunkel).
 procedure Tfrm_gmain.ApplyTheme;
-var
-  cBg, cText: TColor;
 
   procedure Walk(p: TWinControl);
   var
@@ -2071,8 +2188,8 @@ var
       f := TControlHack(c).Font;
       if (f.Name = 'Lucida Console') or (f.Name = 'Sans') then
         f.Name := 'Consolas';
-      if f.Color = clBlack then
-        f.Color := cText;
+      if (f.Color = clBlack) and not ((c is TButton) or (c is TBitBtn) or (c is TCustomGrid)) then
+        FTextCtrls.Add(c);            // bekommt die Textfarbe des Designs
       f.Quality := fqCleartype;
       if c is TShape then
         with TShape(c) do
@@ -2087,37 +2204,44 @@ var
     end;
   end;
 
+  function MakeGroupTitle(gb: TGroupBox): TPanel;
+  begin
+    Result := TPanel.Create(Self);
+    Result.Parent := gb.Parent;
+    Result.BevelOuter := bvNone;
+    Result.Caption := ' ' + gb.Caption + ' ';
+    Result.Alignment := taLeftJustify;
+    Result.Font.Name := 'Segoe UI Semibold';
+    Result.Font.Height := -14;
+    Result.Font.Quality := fqCleartype;
+    Result.SetBounds(gb.Left + 6, gb.Top - 1, 8 * Length(gb.Caption) + 8, 18);
+    Result.Visible := gb.Visible;
+    Result.BringToFront;
+    gb.Caption := '';
+  end;
+
   procedure StyleGrid(g: TStringGrid);
   begin
     g.Flat := True;
-    g.Color := clWhite;
-    g.FixedColor := RGBToColor($F1, $F5, $F9);
-    g.GridLineColor := RGBToColor($E2, $E8, $F0);
     g.TitleStyle := tsStandard;
     g.FocusRectVisible := False;
     g.TitleFont.Name := 'Segoe UI Semibold';
-    g.TitleFont.Color := RGBToColor($47, $55, $69);
   end;
 
 begin
-  cBg := RGBToColor($EC, $F0, $F5);
-  cText := RGBToColor($1F, $29, $37);
-
-  Color := cBg;
+  FTextCtrls := TList.Create;
   Font.Name := 'Consolas';
-  Font.Color := cText;
+  Font.Color := clBlack;
   Walk(Self);
+  FTextCtrls.Remove(lb_AB);       // Werte auf den Bussen behalten ihre Farbe
+  FTextCtrls.Remove(lb_DB);
 
   // Werkzeugleiste
   Panel1.BevelOuter := bvNone;
-  Panel1.Color := clWhite;
   gb_macrocode.Font.Name := 'Segoe UI Semibold';
   gb_microcode.Font.Name := 'Segoe UI Semibold';
-  gb_macrocode.Font.Color := RGBToColor($47, $55, $69);
-  gb_microcode.Font.Color := RGBToColor($47, $55, $69);
-  Shape1.Brush.Color := RGBToColor($F1, $F5, $F9);
-  Shape1.Pen.Color := RGBToColor($E2, $E8, $F0);
-
+  FGbMacroLbl := MakeGroupTitle(gb_macrocode);
+  FGbMicroLbl := MakeGroupTitle(gb_microcode);
   // Ctrl-Button: Icon mittig, Kontrollkaestchen ausgeblendet (Zustand sieht man am Steuerwerk)
   CheckBox1.Visible := False;
   BitBtn2.Caption := '';
@@ -2126,17 +2250,21 @@ begin
 
   // Platzhalter fuer das ausgeblendete Steuerwerk
   pn_hide_ctrl.BevelOuter := bvNone;
-  pn_hide_ctrl.Color := clWhite;
   pn_hide_ctrl.Font.Name := 'Segoe UI Light';
-  pn_hide_ctrl.Font.Color := RGBToColor($CB, $D5, $E1);
 
-  // Werte auf den Bussen und im Befehlsregister
+  // Werte auf den Bussen
   lb_AB.Font.Color := RGBToColor($0F, $2A, $4A);
   lb_DB.Font.Color := RGBToColor($06, $4E, $3B);
-  lb_INS_OP.Font.Color := RGBToColor($DC, $26, $26);
-  lb_INS_AD.Font.Color := RGBToColor($25, $63, $EB);
 
   StyleGrid(sg_RAM);
+  // keine Mehrfachauswahl per Maus ziehen, kein Editieren direkt in der Tabelle
+  sg_RAM.Options := sg_RAM.Options - [goRangeSelect, goEditing, goDrawFocusSelected];
+  // Eingabefenster erst beim Loslassen der Maus oeffnen, sonst bleibt die Tabelle
+  // im 'Maus gedrueckt'-Zustand und waehlt beim Bewegen weiter Zellen aus
+  sg_RAM.OnMouseDown := nil;
+  sg_RAM.OnMouseUp := @sg_RAMMouseDown;
+  sg_RAM.OnSelection := @GridSelectionRepaint;
+  sg_RAM.OnTopLeftChanged := @GridTopLeftRepaint;
   StyleGrid(sg_DRAM);
   StyleGrid(sg_MPM);
   // Mausrad im Mikroprogramm-Speicher wie im RAM: Ansicht scrollen statt Zeile wechseln
@@ -2156,6 +2284,146 @@ begin
   FSpeedBar.ShowHint := True;
   FSpeedBar.OnChange := @SpeedBarChange;
   sb_speed.Visible := False;
+
+  // Umschalter Hell/Dunkel: rechts neben dem Ctrl-Button
+  // (Ctrl-Button etwas schmaler, damit beides vor den Micro-Code-Bereich passt)
+  BitBtn2.SetBounds(BitBtn2.Left, BitBtn2.Top, 58, BitBtn2.Height);
+  BitBtn2.Spacing := 0;
+  BitBtn2.Margin := -1;
+  FThemeBtn := TBitBtn.Create(Self);
+  FThemeBtn.Parent := Panel1;
+  FThemeBtn.SetBounds(BitBtn2.Left + 61, BitBtn2.Top, 34, BitBtn2.Height);
+  FThemeBtn.Font.Name := 'Segoe UI Symbol';
+  FThemeBtn.Font.Height := -24;
+  FThemeBtn.Font.Quality := fqCleartype;
+  FThemeBtn.ShowHint := True;
+  FThemeBtn.TabStop := False;
+  FThemeBtn.OnClick := @ThemeBtnClick;
+
+  ApplyColors;
+end;
+
+// Alle Farben im hellen oder dunklen Design setzen
+procedure Tfrm_gmain.ApplyColors;
+var
+  i: integer;
+  cText: TColor;
+  resname: string;
+  png: TPortableNetworkGraphic;
+  rs: TResourceStream;
+
+  procedure Grid(g: TStringGrid);
+  begin
+    g.Color := TC(clWhite, RGBToColor($17, $21, $33));
+    g.FixedColor := TC(RGBToColor($F1, $F5, $F9), RGBToColor($1E, $29, $3B));
+    g.GridLineColor := TC(RGBToColor($E2, $E8, $F0), RGBToColor($2A, $36, $48));
+    g.TitleFont.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
+    g.Font.Color := cText;
+    g.Invalidate;
+  end;
+
+  procedure EditBox(e: TWinControl);
+  begin
+    e.Color := TC(clWindow, RGBToColor($0F, $17, $2A));
+    TControlHack(e).Font.Color := cText;
+  end;
+
+begin
+  DarkModeOn := FDark;
+  cText := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
+
+  Color := TC(RGBToColor($EC, $F0, $F5), RGBToColor($0F, $17, $2A));
+  Font.Color := cText;
+  for i := 0 to FTextCtrls.Count - 1 do
+    TControlHack(TControl(FTextCtrls[i])).Font.Color := cText;
+
+  // Werkzeugleiste
+  Panel1.Color := TC(clWhite, RGBToColor($17, $21, $33));
+  gb_macrocode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
+  gb_microcode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
+  FGbMacroLbl.Color := Panel1.Color;
+  FGbMicroLbl.Color := Panel1.Color;
+  FGbMacroLbl.Font.Color := gb_macrocode.Font.Color;
+  FGbMicroLbl.Font.Color := gb_microcode.Font.Color;  Shape1.Brush.Color := TC(RGBToColor($F1, $F5, $F9), RGBToColor($1E, $29, $3B));
+  Shape1.Pen.Color := TC(RGBToColor($E2, $E8, $F0), RGBToColor($33, $41, $55));
+
+  // Platzhalter fuer das ausgeblendete Steuerwerk
+  pn_hide_ctrl.Color := TC(clWhite, RGBToColor($17, $21, $33));
+  pn_hide_ctrl.Font.Color := TC(RGBToColor($CB, $D5, $E1), RGBToColor($33, $41, $55));
+
+  // Befehlsregister
+  lb_INS_OP.Font.Color := TC(RGBToColor($DC, $26, $26), RGBToColor($F8, $71, $71));
+  lb_INS_AD.Font.Color := TC(RGBToColor($25, $63, $EB), RGBToColor($60, $A5, $FA));
+
+  Grid(sg_RAM);
+  Grid(sg_DRAM);
+  Grid(sg_MPM);
+  EditBox(ed_AB);
+  EditBox(ed_DB);
+  EditBox(ed_Name);
+  EditBox(se_address);
+
+  // Umschalter zeigt das Design, zu dem man wechselt
+  if FDark then
+  begin
+    FThemeBtn.Caption := #$E2#$98#$80;          // Sonne
+    FThemeBtn.Hint := 'Heller Modus (F2)';
+  end
+  else
+  begin
+    FThemeBtn.Caption := #$E2#$98#$BE;          // Mond
+    FThemeBtn.Hint := 'Dunkler Modus (F2)';
+  end;
+
+  // Sonne gelb auf dunklem Grund, Mond dunkel auf hellem Grund
+  FThemeBtn.Font.Color := TC(RGBToColor($33, $41, $55), RGBToColor($FA, $CC, $15));
+
+  // Ctrl-Icon: im dunklen Modus Variante mit heller Schrift
+  if FLayoutReady then
+    for i := 0 to High(FLayout) do
+      if (FLayout[i].Ctrl = BitBtn2) and (FLayout[i].Glyph <> nil) then
+      begin
+        resname := 'HD_BITBTN2';
+        if FDark then resname := resname + '_DARK';
+        png := TPortableNetworkGraphic.Create;
+        try
+          rs := TResourceStream.Create(HInstance, resname, PChar(10));
+          try
+            png.LoadFromStream(rs);
+          finally
+            rs.Free;
+          end;
+          FLayout[i].HiRes.Free;
+          FLayout[i].HiRes := png;
+          FLayout[i].GW := 0;      // Icon beim naechsten Skalieren neu erzeugen
+          FLayout[i].GH := 0;
+        except
+          png.Free;
+        end;
+      end;
+
+  ThemeNative(Self);
+  FBgW := 0;
+  if FLayoutReady then ApplyScale else RenderBackground;
+  Invalidate;
+end;
+
+procedure Tfrm_gmain.ThemeBtnClick(Sender: TObject);
+var
+  ini: TIniFile;
+begin
+  FDark := not FDark;
+  ApplyColors;
+  try
+    ForceDirectories(ExtractFilePath(ThemeIniName));
+    ini := TIniFile.Create(ThemeIniName);
+    try
+      ini.WriteBool('Design', 'Dark', FDark);
+    finally
+      ini.Free;
+    end;
+  except
+  end;
 end;
 
 procedure Tfrm_gmain.SpeedBarChange(Sender: TObject);
@@ -2165,6 +2433,16 @@ begin
 end;
 // =============================================================
 // Lizenzhinweise (GPL v3, Abschnitt 5d)
+
+procedure Tfrm_gmain.GridSelectionRepaint(Sender: TObject; aCol, aRow: Integer);
+begin
+  if Sender is TStringGrid then TStringGrid(Sender).Invalidate;
+end;
+
+procedure Tfrm_gmain.GridTopLeftRepaint(Sender: TObject);
+begin
+  if Sender is TStringGrid then TStringGrid(Sender).Invalidate;
+end;
 
 procedure Tfrm_gmain.ShowLegalInfo;
 begin
@@ -2183,6 +2461,12 @@ end;
 
 procedure Tfrm_gmain.FormKeyDownInfo(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+  if Key = $71 then   // F2: hell/dunkel umschalten
+  begin
+    Key := 0;
+    ThemeBtnClick(nil);
+    exit;
+  end;
   if Key = $70 then   // F1
   begin
     Key := 0;
@@ -2393,6 +2677,7 @@ begin
   pn_hide_ctrl.Visible:=not(checkbox1.checked); FBgW := 0; RenderBackground;
   //pb_microstep.enabled:=checkbox1.checked;
   gb_microcode.Visible:=checkbox1.checked;
+  if FGbMicroLbl <> nil then FGbMicroLbl.Visible:=checkbox1.checked;
   
 end;
 
@@ -2616,22 +2901,32 @@ end;
 
 procedure Tfrm_gmain.sg_DRAMDrawCell(Sender: TObject; aCol, aRow: Integer;
   aRect: TRect; aState: TGridDrawState);
+// Jede Zelle selbst zeichnen, damit Schrift und Hintergrund in beiden
+// Designs gut lesbar sind (auch die Adressspalte)
 var s : string;
+    cv : TCanvas;
 begin
-if (ARow=sg_DRAM.Row) then begin
-    sg_DRAM.Canvas.Brush.Color := RGBToColor($DB, $EA, $FE);
-    sg_DRAM.Canvas.FillRect(aRect);
-    s:= sg_DRAM.Cells[ACol,ARow];
-    sg_DRAM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_DRAM.Canvas.TextHeight('Ag')) div 2,s);
-
+  cv := sg_DRAM.Canvas;
+  if ARow = sg_DRAM.Row then
+    begin
+    cv.Brush.Color := TC(RGBToColor($DB, $EA, $FE), RGBToColor($1E, $40, $6E));
+    cv.Font.Color := TC(RGBToColor($1F, $29, $37), RGBToColor($FF, $FF, $FF));
+    end
+  else if ACol = 0 then
+    begin
+    cv.Brush.Color := sg_DRAM.FixedColor;
+    cv.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($CB, $D5, $E1));
+    end
+  else
+    begin
+    if ACol > 2 then cv.Brush.Color := TC(RGBToColor($F4, $F6, $F9), RGBToColor($1A, $25, $38))
+    else cv.Brush.Color := sg_DRAM.Color;
+    cv.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($E2, $E8, $F0));
     end;
-if (ACol>2) then begin
-    sg_DRAM.Canvas.Brush.Color := RGBToColor($F4, $F6, $F9);
-    sg_DRAM.Canvas.FillRect(aRect);
-    s:= sg_DRAM.Cells[ACol,ARow];
-    sg_DRAM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_DRAM.Canvas.TextHeight('Ag')) div 2,s);
-end;
-
+  cv.Brush.Style := bsSolid;
+  cv.FillRect(aRect);
+  s := sg_DRAM.Cells[ACol,ARow];
+  cv.TextRect(ARect, ARect.Left+4, (ARect.Top+ARect.Bottom-cv.TextHeight('Ag')) div 2, s);
 end;
 
 
@@ -2673,8 +2968,9 @@ for i:=0 to 999 do
        sg_RAM.CELLS[3,i+1]:='';
        sg_RAM.Cells[4,i+1]:='';
        end;
-  sg_RAM.row:=ramzeiger;
   end;
+sg_RAM.row:=ramzeiger;
+sg_RAM.Invalidate;   // alte Markierungen entfernen
 for i:=0 to 999 do
   begin
   sg_DRAM.Cells[0,i]:=format('%3.3d:',[i]) ;
