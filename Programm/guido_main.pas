@@ -423,7 +423,7 @@ procedure ThemeDialog(F: TCustomForm);
 implementation
 
 uses
-  IntfGraphics, FPImage, GraphType, IniFiles;
+  IntfGraphics, FPImage, GraphType, IniFiles, guido_msg;
 
 type
   TControlHack = class(TControl);
@@ -1033,7 +1033,7 @@ end;
   procedure stopp;
   begin
   frm_gmain.tm_run.Enabled:=false;
-  showmessage('Johnny has reached the end of the program.');
+  ThemedMessage('Johnny has reached the end of the program.');
   end;
 
 
@@ -3098,7 +3098,7 @@ end;
 
 procedure Tfrm_gmain.ShowLegalInfo;
 begin
-  ShowMessage('Johnny 1.01 - responsive version'#13#10#13#10 +
+  ThemedMessage('Johnny 1.01 - responsive version'#13#10#13#10 +
     'Original program: Copyright (C) 2009-2014 Peter Dauscher'#13#10 +
     'Modified in November 2026:'#13#10'responsive layout, vector background, high-DPI support,'#13#10'new icons, modern design.'#13#10#13#10 +
     'This program is free software: you can redistribute it and/or modify '#13#10 +
@@ -3802,7 +3802,7 @@ begin
           SAVE_MC_Names(path+'\'+torso+'.nam');
           end
      else begin
-          Application.MessageBox('Standard micro codes are protected.', 'Message', 0);
+          ThemedMessage('Standard micro codes are protected.', 'Message');
           end;
      
      visualize;
@@ -3827,10 +3827,10 @@ begin
              if sd_saverambonsaibon.Execute
              then SAVE_RAM_BONSAI(sd_saverambonsaibon.filename)
              end
-        else ShowMessage(validstring);
+        else ThemedMessage(validstring);
         end
    else begin
-        ShowMessage('Only Programs in Bonsai Mode can be exported to Bonsai files');
+        ThemedMessage('Only Programs in Bonsai Mode can be exported to Bonsai files');
         end
 
 end;

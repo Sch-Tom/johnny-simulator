@@ -85,22 +85,26 @@ Block 0 ist die **Fetch-Phase**: `pc->ab`, `ram->db`, `db->ins`, `ins->mc`.
 | 02 | `ADD` | `ins->ab`, `ram->db`, `plus`, `pc++`, `mc:=0` |
 | 03 | `SUB` | `ins->ab`, `ram->db`, `minus`, `pc++`, `mc:=0` |
 | 04 | `SAVE` | `ins->ab`, `acc->db`, `db->ram`, `pc++`, `mc:=0` |
-| 05 | `JMP` | `ins->pc`, `mc:=0` |
-| 06 | `TST` | `ins->ab`, `ram->db`, `db->acc`, `=0:pc++`, `pc++`, `mc:=0` |
+| 05 | `JUMP` | `ins->pc`, `mc:=0` |
+| 06 | `TEST` | `ins->ab`, `ram->db`, `db->acc`, `=0:pc++`, `pc++`, `mc:=0` |
 | 07 | `INC` | `acc:=0`, `ins->ab`, `ram->db`, `plus`, `acc++`, `acc->db`, `db->ram`, `pc++`, `mc:=0` |
 | 08 | `DEC` | wie `INC`, mit `acc--` |
 | 09 | `NULL` | `ins->ab`, `acc:=0`, `acc->db`, `db->ram`, `pc++`, `mc:=0` |
-| 10 | `HLT` | `stopp`, `mc:=0` |
+| 10 | `HALT` | `stopp`, `mc:=0` |
 
-`TST` überspringt bei einem Wert von 0 den nächsten Befehl und überschreibt
+`TEST` überspringt bei einem Wert von 0 den nächsten Befehl und überschreibt
 dabei den Akkumulator.
 
 ### Bonsai-Befehlssatz (`standard_bonsai.mpc` / `.nam`)
 
-Opcodes: 1 `INC`, 2 `DEC`, 3 `JMP`, 4 `TST`, 5 `HLT`. `INC` und `DEC` laden den
+Opcodes: 1 `INC`, 2 `DEC`, 3 `JUMP`, 4 `TEST`, 5 `HALT`. `INC` und `DEC` laden den
 Wert hier direkt mit `db->acc`. Im Bonsai-Modus blendet `visualize` die Knöpfe
 `acc:=0`, `plus` und `minus` aus. `ChangeMode` lädt beim Moduswechsel den
 passenden Mikrocode.
+
+Die Befehlsnamen stehen nur in den `.nam`-Dateien und dienen allein der Anzeige.
+Bis Dezember 2026 hießen `JUMP`, `TEST` und `HALT` noch `JMP`, `TST` und `HLT`.
+Selbst gespeicherte ältere `.nam`-Dateien zeigen weiter die alten Namen.
 
 ## Bedienung im Code
 

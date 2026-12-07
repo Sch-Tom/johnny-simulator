@@ -46,6 +46,8 @@ Beide Versionen:
   (`hd_*.png`), dazu ein neues Programm-Icon (`johnny.ico`).
 - **Eigenständige exe:** `standard.mpc/.nam` und `standard_bonsai.mpc/.nam`
   sind in die exe eingebettet. Die exe läuft auch ohne Begleitdateien.
+- **Ausgeschriebene Befehlsnamen:** `JUMP`, `TEST` und `HALT` statt `JMP`,
+  `TST` und `HLT` (wie `TAKE`, `SAVE`, `NULL` mit vier Zeichen).
 - Startbild (Splash) deaktiviert. Stattdessen zeigt die **Titelleiste** Copyright,
   Lizenz und Gewährleistungsausschluss, und **F1** öffnet ein Info-Fenster mit
   dem vollständigen Lizenzhinweis.
@@ -64,6 +66,9 @@ Nur `Programm/` (modernes Design):
   der Taste **F2** (F2 wirkt nur im modernen Design). Die Wahl wird in `%LOCALAPPDATA%\Johnny\johnny.ini`
   gespeichert. Dunkel werden auch Titelleiste, Windows-Buttons, Bildlaufleisten
   und die Fenster „Edit RAM Line“ und „Johnny Options“.
+- **Meldungen im Design:** Das Fenster am Programmende („Johnny has reached the
+  end of the program.“), das F1-Info-Fenster und die übrigen Hinweise passen
+  sich dem gewählten Design (Classic / Light / Dark) an.
 - **Optionen-Fenster:** Eigenes Design passend zum hellen/dunklen Thema, mit
   Befehlssatz (Johnny/Bonsai), Scroll-Tempo und Design. Die Design-Wahl wirkt
   im Fenster sofort als Vorschau und wird mit **OK** übernommen.
