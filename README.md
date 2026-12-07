@@ -55,10 +55,19 @@ Nur `Programm/` (modernes Design):
 
 - Heller Hintergrund mit Karten, geglättete Formen (GDI+), Windows-11-Bedienelemente,
   Schriften Consolas/Segoe UI, flache Tabellen, Schieberegler für die Geschwindigkeit.
-- **Dark Mode:** Der Button ☾/☀ rechts neben „Ctrl“ oder die Taste **F2**
-  schaltet zwischen hellem und dunklem Design um. Die Wahl wird in
-  `%LOCALAPPDATA%\Johnny\johnny.ini` gespeichert. Dunkel werden auch
-  Titelleiste, Windows-Buttons, Bildlaufleisten und das Fenster „Edit RAM Line“.
+- **Dark Mode:** Umschalten in **Options → Appearance (Light / Dark)** oder mit
+  der Taste **F2**. Die Wahl wird in `%LOCALAPPDATA%\Johnny\johnny.ini`
+  gespeichert. Dunkel werden auch Titelleiste, Windows-Buttons, Bildlaufleisten
+  und die Fenster „Edit RAM Line“ und „Johnny Options“.
+- **Optionen-Fenster:** Eigenes Design passend zum hellen/dunklen Thema, mit
+  Befehlssatz (Johnny/Bonsai), Scroll-Tempo und Design. Die Design-Wahl wirkt
+  im Fenster sofort als Vorschau und wird mit **OK** übernommen.
+- **Mausrad:** Die Tabellen scrollen gebremst und richten sich nach der
+  Windows-Einstellung „Lines to scroll at a time“. Ein Schieberegler in den
+  Optionen ändert das Tempo (0.2x bis 3.0x).
+- **Pfad-Animation:** Beim Datentransport färbt sich der Pfeil von der Quelle
+  zum Ziel mit weichem Farbverlauf ein, auch um Biegungen herum und bei der
+  Benutzereingabe in den Datenbus.
 - **RAM-Tabelle:** Keine blauen Mehrfachauswahlen und keine gelben Reste mehr
   beim Bearbeiten, Bewegen der Maus und Scrollen.
 

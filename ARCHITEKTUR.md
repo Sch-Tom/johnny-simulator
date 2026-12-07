@@ -12,7 +12,7 @@ des Originals.
 | `johnny.lpi` | Lazarus-Projektdatei |
 | `guido_main.pas` | Hauptfenster, Rechnermodell, Simulation, Dateien, Layout und Design |
 | `guido_ramline.pas` | Dialog zum Bearbeiten einer RAM-Zeile |
-| `guido_options.pas` | Optionen-Dialog (Wahl des Befehlssatzes) |
+| `guido_options.pas` | Optionen-Dialog (Befehlssatz; in `Programm/` auch Scroll-Tempo und Design, komplett selbst gezeichnet) |
 | `guido_splash.pas` | Formular für das Startbild. `guido_main.pas` bindet die Unit noch ein, `johnny.lpr` erzeugt das Fenster aber nicht |
 | `guido_main_del.pas` | Datei aus dem Original; steht in `johnny.lpi`, wird aber von `johnny.lpr` nicht eingebunden |
 | `*.lfm` / `*.lrs` | Formulardefinitionen und die daraus erzeugten Ressourcen |
@@ -161,8 +161,7 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
   kleine eigene GDI+-Anbindung (`gdiplus.dll`). Die Koordinaten sind in cm aus
   `Graphiken/Hintergrund.odg` übernommen (Seite 2, `K = 1123 / 29.7` Pixel pro cm).
 - `ApplyTheme` setzt einmalig Schriften, gestaltet die drei Tabellen, ersetzt
-  die alte Bildlaufleiste durch einen `TTrackBar` (`SpeedBarChange`) und legt
-  den Umschalter `FThemeBtn` an. Die Überschriften der Gruppenrahmen
+  die alte Bildlaufleiste durch einen `TTrackBar` (`SpeedBarChange`). Die Überschriften der Gruppenrahmen
   („Macro Code“, „Micro Code“) sind eigene Panels (`MakeGroupTitle`), weil
   Windows die Schriftfarbe von Gruppenrahmen ignoriert.
 
@@ -180,11 +179,15 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
   Die beiden letzten Funktionen sind undokumentiert und werden über ihre
   Ordinalzahlen 133/135/136 aus `uxtheme.dll` importiert (ab Windows 10 1903).
 - `ThemeDialog` passt das Fenster „Edit RAM Line“ vor dem Öffnen an.
-  `Johnny Options` bleibt hell, weil die Auswahlknöpfe dort keine helle Schrift
-  bekommen.
-- `ThemeBtnClick` (auch per F2 aus `FormKeyDownInfo`) schaltet um und speichert
-  die Wahl in `%LOCALAPPDATA%\Johnny\johnny.ini`. `FormCreate` liest sie vor
-  `ApplyTheme`.
+- `Johnny Options` (`guido_options.pas`) hat keine Windows-Bedienelemente mehr:
+  Karten, Schieberegler, Umschalter und Buttons zeichnet der Dialog selbst
+  (GDI+ in einen Puffer, Text mit Segoe UI) und wertet Maus und Tastatur selbst
+  aus (Enter = OK, Esc = Cancel, Pfeiltasten/Mausrad = Regler). `DarkMode`
+  wählt die Farbpalette; die Titelleiste setzt der Dialog in `FormShow` selbst,
+  weil `ShowModal` das Fenster neu erzeugt.
+- `ThemeBtnClick` (per F2 aus `FormKeyDownInfo` oder nach **OK** in den Optionen,
+  wenn sich das Design geändert hat) schaltet um und speichert die Wahl in
+  `%LOCALAPPDATA%\Johnny\johnny.ini`. `FormCreate` liest sie vor `ApplyTheme`.
 
 ### RAM-Tabelle
 

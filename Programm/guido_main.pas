@@ -213,6 +213,8 @@ type
       MousePos: TPoint; var Handled: Boolean);
     procedure sg_RAMMouseWheelUp(Sender: TObject; Shift: TShiftState;
       MousePos: TPoint; var Handled: Boolean);
+    procedure GridMouseWheelSlow(Sender: TObject; Shift: TShiftState;
+      WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure tm_makroTimer(Sender: TObject);
     procedure tm_runTimer(Sender: TObject);
     procedure tm_splashTimer(Sender: TObject);
@@ -241,6 +243,8 @@ type
     procedure ShowRAM;
     procedure ShowMPM;
     procedure BlinkShape(the_shape:TShape);
+    procedure AnimatePath(the_shape:TShape; dir:integer);
+    procedure PathShapePaint(Sender: TObject);
     procedure ChangeMode(Sender: TObject);
     
 
@@ -276,7 +280,6 @@ type
   private
     // Dark Mode (Umschalter in der Werkzeugleiste oder F2)
     FDark: boolean;
-    FThemeBtn: TBitBtn;
     FTextCtrls: TList;
     FGbMacroLbl, FGbMicroLbl: TPanel;   // Ueberschriften der Gruppenrahmen
     procedure ApplyColors;
@@ -429,6 +432,9 @@ function DM_SetWindowTheme(hwnd: PtrUInt; subApp, subId: PWideChar): LongInt; st
 function DM_AllowDarkModeForWindow(hwnd: PtrUInt; allow: LongBool): LongBool; stdcall; external 'uxtheme.dll' index 133;
 function DM_SetPreferredAppMode(mode: LongInt): LongInt; stdcall; external 'uxtheme.dll' index 135;
 procedure DM_FlushMenuThemes; stdcall; external 'uxtheme.dll' index 136;
+procedure DM_RefreshImmersiveColorPolicyState; stdcall; external 'uxtheme.dll' index 104;
+function DM_GetWindowLongPtr(hwnd: PtrUInt; idx: LongInt): PtrInt; stdcall; external 'user32.dll' name 'GetWindowLongPtrW';
+function DM_SetWindowLongPtr(hwnd: PtrUInt; idx: LongInt; v: PtrInt): PtrInt; stdcall; external 'user32.dll' name 'SetWindowLongPtrW';
 function DM_DwmSetWindowAttribute(hwnd: PtrUInt; attr: LongWord; pv: Pointer; cb: LongWord): LongInt; stdcall; external 'dwmapi.dll' name 'DwmSetWindowAttribute';
 function DM_SetWindowPos(hwnd, after: PtrUInt; x, y, cx, cy: LongInt; flags: LongWord): LongBool; stdcall; external 'user32.dll' name 'SetWindowPos';
 function DM_InvalidateRect(hwnd: PtrUInt; r: Pointer; erase: LongBool): LongBool; stdcall; external 'user32.dll' name 'InvalidateRect';
@@ -448,6 +454,13 @@ var
   v: LongBool;
   theme: PWideChar;
 begin
+  // App-Modus zuerst setzen, damit die Elemente das dunkle Theme auch bekommen
+  if W is TCustomForm then
+  try
+    if DarkModeOn then DM_SetPreferredAppMode(2) else DM_SetPreferredAppMode(3);
+    DM_RefreshImmersiveColorPolicyState;
+  except
+  end;
   for i := 0 to W.ControlCount - 1 do
   begin
     c := W.Controls[i];
@@ -459,6 +472,10 @@ begin
         theme := 'DarkMode_CFD'
       else
         theme := 'DarkMode_Explorer';
+      // Schieberegler: ohne Auswahlbereich (TBS_ENABLESELRANGE) nur schmale, themenfarbige Spur
+      if c is TTrackBar then
+        DM_SetWindowLongPtr(TWinControl(c).Handle, -16,
+          DM_GetWindowLongPtr(TWinControl(c).Handle, -16) and not PtrInt($20));
       try
         DM_AllowDarkModeForWindow(TWinControl(c).Handle, DarkModeOn);
         if DarkModeOn then
@@ -484,25 +501,62 @@ begin
   end;
 end;
 
-// Dialogfenster (z. B. RAM-Zeile bearbeiten) an das Design anpassen
+// Dialogfenster (RAM-Zeile bearbeiten, Optionen) an das Design anpassen
 procedure ThemeDialog(F: TCustomForm);
 var
-  i: integer;
-  c: TControl;
-begin
-  F.Color := TC(clDefault, RGBToColor($17, $21, $33));
-  for i := 0 to F.ControlCount - 1 do
+  cText: TColor;
+
+  procedure Walk(W: TWinControl);
+  var
+    i: integer;
+    c: TControl;
   begin
-    c := F.Controls[i];
-    // Beschriftungen hell; die Adresse steht auf gelbem Grund und bleibt schwarz
-    if (c is TLabel) and (c.Name <> 'lb_Address') then
-      TLabel(c).Font.Color := TC(clBlack, RGBToColor($E2, $E8, $F0));
-    if c is TCustomComboBox then
+    for i := 0 to W.ControlCount - 1 do
     begin
-      TCustomComboBox(c).Color := TC(clWindow, RGBToColor($0F, $17, $2A));
-      TControlHack(c).Font.Color := TC(clBlack, RGBToColor($E2, $E8, $F0));
+      c := W.Controls[i];
+      // Beschriftungen hell; die Adresse steht auf gelbem Grund und bleibt schwarz
+      if (c is TLabel) and (c.Name <> 'lb_Address') then
+        TLabel(c).Font.Color := cText;
+      if c is TCustomComboBox then
+      begin
+        TCustomComboBox(c).Color := TC(clWindow, RGBToColor($0F, $17, $2A));
+        TControlHack(c).Font.Color := cText;
+      end;
+      // Auswahlknoepfe: dunkler Kreis/Haken; Texte stehen in eigenen TLabels
+      if c is TCustomCheckBox then
+      begin
+        TControlHack(c).Font.Color := cText;
+        try
+          DM_AllowDarkModeForWindow(TWinControl(c).Handle, DarkModeOn);
+          if DarkModeOn then
+            DM_SetWindowTheme(TWinControl(c).Handle, 'DarkMode_Explorer', nil)
+          else
+            DM_SetWindowTheme(TWinControl(c).Handle, 'Explorer', nil);
+          DM_InvalidateRect(TWinControl(c).Handle, nil, True);
+        except
+        end;
+      end;
+      // Rahmen mit Titel (auch Auswahlgruppen)
+      if c is TCustomGroupBox then
+      begin
+        TControlHack(c).Font.Color := cText;
+        try
+          if DarkModeOn then
+            DM_SetWindowTheme(TWinControl(c).Handle, 'DarkMode_DarkTheme', nil)
+          else
+            DM_SetWindowTheme(TWinControl(c).Handle, 'Explorer', nil);
+          DM_InvalidateRect(TWinControl(c).Handle, nil, True);
+        except
+        end;
+      end;
+      if c is TWinControl then Walk(TWinControl(c));
     end;
   end;
+
+begin
+  F.Color := TC(clDefault, RGBToColor($17, $21, $33));
+  cText := TC(clBlack, RGBToColor($E2, $E8, $F0));
+  Walk(F);
   ThemeNative(F);
 end;
 
@@ -940,27 +994,27 @@ end;
   begin
    case number of
    0 :;
-   1 : begin frm_gmain.BlinkShape(frm_gmain.sh_RAM_FDB); RAM_FDB; end;
-   2 : begin frm_gmain.BlinkShape(frm_gmain.sh_RAM_TDB); RAM_TDB; end;
-   3 : begin frm_gmain.BlinkShape(frm_gmain.sh_INS_FDB); COM_FDB; end;
-   4 : begin frm_gmain.BlinkShape(frm_gmain.sh_INS_TAB); COM_TAB; end;
-   5 : begin frm_gmain.BlinkShape(frm_gmain.sh_MPC_FCO); MPC_FCO; end;
+   1 : begin frm_gmain.AnimatePath(frm_gmain.sh_RAM_FDB, 0); RAM_FDB; end;
+   2 : begin frm_gmain.AnimatePath(frm_gmain.sh_RAM_TDB, 1); RAM_TDB; end;
+   3 : begin frm_gmain.AnimatePath(frm_gmain.sh_INS_FDB, 0); COM_FDB; end;
+   4 : begin frm_gmain.AnimatePath(frm_gmain.sh_INS_TAB, 0); COM_TAB; end;
+   5 : begin frm_gmain.AnimatePath(frm_gmain.sh_MPC_FCO, 1); MPC_FCO; end;
    6 : begin MPC_INC; end;
    7 : begin frm_gmain.BlinkShape(frm_gmain.sh_MPC_RST); MPC_RST; end;
-   8 : begin frm_gmain.BlinkShape(frm_gmain.sh_PC_TAB); PC_TAB; end;
+   8 : begin frm_gmain.AnimatePath(frm_gmain.sh_PC_TAB, 0); PC_TAB; end;
    9 : begin frm_gmain.BlinkShape(frm_gmain.sh_PC_INC); PC_INC; end;
    10: begin frm_gmain.BlinkShape(frm_gmain.sh_PC_INZ); PC_INZ; end;
-   11: begin frm_gmain.BlinkShape(frm_gmain.sh_PC_FCO); PC_FCO; end;
+   11: begin frm_gmain.AnimatePath(frm_gmain.sh_PC_FCO, 2); PC_FCO; end;
    12: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_RST); ALU_RST; end;
    13: begin
-       frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM);
+       frm_gmain.AnimatePath(frm_gmain.sh_ACC_PM, 0);
        ALU_PLS;
        end;
-   14: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM); ALU_MIN; end;
-   15: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_TDB); ALU_TDB; end;
+   14: begin frm_gmain.AnimatePath(frm_gmain.sh_ACC_PM, 0); ALU_MIN; end;
+   15: begin frm_gmain.AnimatePath(frm_gmain.sh_ACC_TDB, 1); ALU_TDB; end;
    16: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_INC); ALU_INC; end;
    17: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_DEC); ALU_DEC; end;
-   18: begin frm_gmain.BlinkShape(frm_gmain.sh_ACC_PM); ALU_FDB; end;
+   18: begin frm_gmain.AnimatePath(frm_gmain.sh_ACC_PM, 0); ALU_FDB; end;
    19: begin  if frm_gmain.pn_hide_ctrl.Visible
               then frm_gmain.BlinkShape(frm_gmain.sh_stopp_panel)
               else frm_gmain.BlinkShape(frm_gmain.sh_stopp);
@@ -1334,6 +1388,7 @@ if AB>999 then AB:=999;
 if AB<0 then AB:=0;
 dramzeiger:=AB;
 ed_AB.Text:=format('%3.3d',[AB]);
+AnimatePath(nil, 1);
 visualize;
 end;
 
@@ -1357,6 +1412,7 @@ if DB_H>19 then
 if DB_H<0 then
    DB_H:=0;
 ed_DB.Text:=format('%2.2d%3.3d',[DB_H,DB_L]);
+AnimatePath(nil, 2);
 visualize;
 end;
 
@@ -1436,15 +1492,57 @@ end;
 procedure Tfrm_gmain.sg_RAMMouseWheelDown(Sender: TObject; Shift: TShiftState;
   MousePos: TPoint; var Handled: Boolean);
 begin
-  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), 3);
+  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), 1);
   Handled := True;
 end;
 
 procedure Tfrm_gmain.sg_RAMMouseWheelUp(Sender: TObject; Shift: TShiftState;
   MousePos: TPoint; var Handled: Boolean);
 begin
-  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), -3);
+  if Sender is TStringGrid then ScrollGridView(TStringGrid(Sender), -1);
   Handled := True;
+end;
+
+// Mausrad gebremst, richtet sich aber nach der Windows-Einstellung
+// (Settings -> Bluetooth & devices -> Mouse -> "Lines to scroll at a time", Standard 3).
+// Pro Raststufe (WheelDelta 120) werden 120 * Windows-Zeilen Einheiten gesammelt;
+// je WHEEL_UNITS_PER_ROW Einheiten wird eine Zeile gescrollt.
+// 540 = bei Standard 3 Zeilen eine Zeile pro 1,5 Raststufen
+// (Mittelweg zwischen 1 Stufe und 2 Stufen pro Zeile).
+const WHEEL_UNITS_PER_ROW = 540;
+      SPI_GETWHEELSCROLLLINES = $0068;
+      WHEEL_PAGESCROLL = $FFFFFFFF;
+var WheelAcc: integer = 0;
+    ScrollPercent: integer = 100;   // App-Faktor aus Johnny Options (20..300 %)
+    WheelGrid: TObject = nil;
+
+function SysParamInfo(uiAction, uiParam: LongWord; pvParam: Pointer; fWinIni: LongWord): LongBool;
+  stdcall; external 'user32.dll' name 'SystemParametersInfoW';
+
+procedure Tfrm_gmain.GridMouseWheelSlow(Sender: TObject; Shift: TShiftState;
+  WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+var rows, lines: integer;
+    spi: LongWord;
+begin
+  Handled := True;
+  if not (Sender is TStringGrid) then exit;
+  // aktuelle Windows-Einstellung lesen (wirkt sofort, ohne Neustart)
+  spi := 3;
+  if not SysParamInfo(SPI_GETWHEELSCROLLLINES, 0, @spi, 0) then spi := 3;
+  if spi = WHEEL_PAGESCROLL then lines := TStringGrid(Sender).VisibleRowCount   // "eine Seite pro Stufe"
+  else lines := Min(spi, 100);
+  if lines <= 0 then exit;
+  // anderes Grid oder Richtungswechsel: Rest verwerfen
+  if (Sender <> WheelGrid) or ((WheelAcc > 0) and (WheelDelta < 0)) or ((WheelAcc < 0) and (WheelDelta > 0)) then
+    WheelAcc := 0;
+  WheelGrid := Sender;
+  WheelAcc := WheelAcc + WheelDelta * lines * ScrollPercent div 100;   // App-Faktor dazu
+  rows := WheelAcc div WHEEL_UNITS_PER_ROW;   // positiv = nach oben
+  if rows <> 0 then
+  begin
+    WheelAcc := WheelAcc - rows * WHEEL_UNITS_PER_ROW;
+    ScrollGridView(TStringGrid(Sender), -rows);
+  end;
 end;
 
 
@@ -1624,6 +1722,7 @@ try
   with TIniFile.Create(ThemeIniName) do
   try
     FDark := ReadBool('Design', 'Dark', false);
+    ScrollPercent := EnsureRange(ReadInteger('Scroll', 'Percent', 100), 20, 300);
   finally
     Free;
   end;
@@ -2270,6 +2369,8 @@ begin
   // Mausrad im Mikroprogramm-Speicher wie im RAM: Ansicht scrollen statt Zeile wechseln
   sg_MPM.OnMouseWheelDown := @sg_RAMMouseWheelDown;
   sg_MPM.OnMouseWheelUp := @sg_RAMMouseWheelUp;
+  sg_RAM.OnMouseWheel := @GridMouseWheelSlow;
+  sg_MPM.OnMouseWheel := @GridMouseWheelSlow;
 
   // Geschwindigkeit: moderner Schieberegler statt alter Bildlaufleiste
   FSpeedBar := TTrackBar.Create(Self);
@@ -2285,20 +2386,7 @@ begin
   FSpeedBar.OnChange := @SpeedBarChange;
   sb_speed.Visible := False;
 
-  // Umschalter Hell/Dunkel: rechts neben dem Ctrl-Button
-  // (Ctrl-Button etwas schmaler, damit beides vor den Micro-Code-Bereich passt)
-  BitBtn2.SetBounds(BitBtn2.Left, BitBtn2.Top, 58, BitBtn2.Height);
-  BitBtn2.Spacing := 0;
-  BitBtn2.Margin := -1;
-  FThemeBtn := TBitBtn.Create(Self);
-  FThemeBtn.Parent := Panel1;
-  FThemeBtn.SetBounds(BitBtn2.Left + 61, BitBtn2.Top, 34, BitBtn2.Height);
-  FThemeBtn.Font.Name := 'Segoe UI Symbol';
-  FThemeBtn.Font.Height := -24;
-  FThemeBtn.Font.Quality := fqCleartype;
-  FThemeBtn.ShowHint := True;
-  FThemeBtn.TabStop := False;
-  FThemeBtn.OnClick := @ThemeBtnClick;
+  // Hell/Dunkel wird in den Optionen oder mit F2 umgeschaltet (kein eigenes Icon mehr)
 
   ApplyColors;
 end;
@@ -2362,21 +2450,6 @@ begin
   EditBox(ed_DB);
   EditBox(ed_Name);
   EditBox(se_address);
-
-  // Umschalter zeigt das Design, zu dem man wechselt
-  if FDark then
-  begin
-    FThemeBtn.Caption := #$E2#$98#$80;          // Sonne
-    FThemeBtn.Hint := 'Heller Modus (F2)';
-  end
-  else
-  begin
-    FThemeBtn.Caption := #$E2#$98#$BE;          // Mond
-    FThemeBtn.Hint := 'Dunkler Modus (F2)';
-  end;
-
-  // Sonne gelb auf dunklem Grund, Mond dunkel auf hellem Grund
-  FThemeBtn.Font.Color := TC(RGBToColor($33, $41, $55), RGBToColor($FA, $CC, $15));
 
   // Ctrl-Icon: im dunklen Modus Variante mit heller Schrift
   if FLayoutReady then
@@ -2514,6 +2587,280 @@ begin
 end;
 
 
+// ---- Pfad-Animation: die dunkle Einfaerbung wandert von der Quelle zum Ziel ----
+// Gefaerbt wird die echte Pfeilform aus RenderBackground (inkl. Biegung und
+// Spitze). Vorne laeuft eine weiche Uebergangszone, die in den Pfeil auslaeuft.
+const
+  PATH_SWEEP_MS = 480;   // so lange wandert die Einfaerbung von der Quelle zum Ziel
+  PATH_HOLD_MS  = 180;   // danach bleibt der ganz eingefaerbte Pfeil kurz stehen
+  PATH_FADE     = 0.40;  // Laenge der Uebergangszone (Anteil der Pfadlaenge)
+  PIXFMT_32ARGB = $0026200A;
+
+var
+  PathProgress : double = 0;
+  PB_Box  : TPaintBox = nil;
+  PB_W, PB_H : integer;
+  PB_Cov  : array of Byte;      // Deckung der Pfeilform je Pixel (0..255)
+  PB_S    : array of Single;    // Weg ab der Quelle je Pixel (in Pixeln)
+  PB_Buf  : array of Cardinal;  // ARGB-Puffer fuer ein Bild der Animation
+  PB_Len  : double;             // Gesamtlaenge des Weges
+  PB_RGB  : Cardinal;           // Farbe der Einfaerbung ($00RRGGBB)
+
+function GdipCreateBitmapFromScan0(w, h, stride, format: Integer; scan0: Pointer; out bitmap: Pointer): Integer; stdcall; external GDIP;
+function GdipGetImageGraphicsContext(image: Pointer; out graphics: Pointer): Integer; stdcall; external GDIP;
+function GdipDrawImageRectI(graphics, image: Pointer; x, y, w, h: Integer): Integer; stdcall; external GDIP;
+function GdipDisposeImage(image: Pointer): Integer; stdcall; external GDIP;
+
+procedure Tfrm_gmain.PathShapePaint(Sender: TObject);
+var i: integer;
+    fade, front, f, s: double;
+    a: integer;
+    gr, img: Pointer;
+begin
+  if (PB_W <= 0) or (PB_H <= 0) then exit;
+  fade := PB_Len * PATH_FADE;
+  if fade < 20 then fade := 20;
+  // Spitze laeuft bis ueber das Ziel hinaus, damit am Ende alles dunkel ist
+  front := PathProgress * (PB_Len + fade);
+  for i := 0 to PB_W * PB_H - 1 do
+  begin
+    a := PB_Cov[i];
+    if a = 0 then begin PB_Buf[i] := 0; continue; end;
+    s := PB_S[i];
+    if s <= front - fade then f := 1
+    else if s >= front then f := 0
+    else f := (front - s) / fade;
+    PB_Buf[i] := (Cardinal(Round(a * f)) shl 24) or PB_RGB;
+  end;
+  if GdipCreateFromHDC(PtrUInt(PB_Box.Canvas.Handle), gr) <> 0 then exit;
+  if GdipCreateBitmapFromScan0(PB_W, PB_H, PB_W * 4, PIXFMT_32ARGB, @PB_Buf[0], img) = 0 then
+  begin
+    GdipDrawImageRectI(gr, img, 0, 0, PB_W, PB_H);
+    GdipDisposeImage(img);
+  end;
+  GdipDeleteGraphics(gr);
+end;
+
+procedure Tfrm_gmain.AnimatePath(the_shape:TShape; dir:integer);
+const
+  K = 1123.0 / 29.7;          // Pixel pro cm (wie in RenderBackground)
+var
+  sx, sy: double;
+  polys: array of array of TGPPointF;
+  kind: integer;              // 0 = gerade, 1 = erst hoch, dann nach rechts
+  sdir: integer;              // bei kind 0: 0 hoch, 1 runter, 2 rechts
+  y0, x0, xr, yb, arc: double;
+  bx, by, ex, ey, i, j, n: integer;
+  px, py, s, th: double;
+  img, g, p, br: Pointer;
+  t0, el: QWord;
+  x: double;
+  oldDB: boolean;
+  c: longint;
+
+  function PX_(cm: double): double; begin Result := cm * K * sx; end;
+  function PY_(cm: double): double; begin Result := cm * K * sy; end;
+
+  procedure AddPoly(xx, yy, w, h: double; const u: array of double; mv: boolean);
+  var k, m: integer; vv: double;
+  begin
+    m := Length(u) div 2;
+    SetLength(polys, Length(polys) + 1);
+    SetLength(polys[High(polys)], m);
+    for k := 0 to m - 1 do
+    begin
+      vv := u[2 * k + 1];
+      if mv then vv := 21600 - vv;
+      polys[High(polys)][k].X := PX_(xx + w * u[2 * k] / 21600);
+      polys[High(polys)][k].Y := PY_(yy + h * vv / 21600);
+    end;
+  end;
+
+  procedure AddDown(xx, yy, w, h, a0, a1: double; mv: boolean);
+  begin
+    AddPoly(xx, yy, w, h, [a1, 0, 21600 - a1, 0, 21600 - a1, a0, 21600, a0,
+                           10800, 21600, 0, a0, a1, a0], mv);
+  end;
+
+  procedure AddRight(xx, yy, w, h, a0, a1: double);
+  begin
+    AddPoly(xx, yy, w, h, [0, a1, a0, a1, a0, 0, 21600, 10800,
+                           a0, 21600, a0, 21600 - a1, 0, 21600 - a1], false);
+  end;
+
+  procedure AddBar(xx, yy, w, h: double);
+  begin
+    AddPoly(xx, yy, w, h, [0, 0, 21600, 0, 21600, 21600, 0, 21600], false);
+  end;
+
+  // senkrechter Balken vom Datenbus hoch, oben Pfeil nach rechts
+  procedure UpRight(bxx, byy, bw, bh, axx, ayy, aw, ah, a0, a1: double);
+  begin
+    AddBar(bxx, byy, bw, bh);
+    AddRight(axx, ayy, aw, ah, a0, a1);
+    kind := 1;
+    y0 := PY_(byy + bh);                          // Start am unteren Ende (liegt ueber dem Bus)
+    xr := PX_(bxx + bw);                          // innere Ecke: rechte Balkenkante ...
+    yb := PY_(ayy + ah * (21600 - a1) / 21600);   // ... und Unterkante des Pfeilschafts
+    arc := (Pi / 2) * (PX_(bxx + bw) - PX_(bxx)) / 2;
+  end;
+
+begin
+  sx := im_stop.Width / 1123.0;
+  sy := im_stop.Height / 794.0;
+  SetLength(polys, 0);
+  kind := 0; sdir := 0;
+  y0 := 0; x0 := 0; xr := 0; yb := 0; arc := 0;
+
+  if the_shape = nil then
+  begin
+    // Benutzereingabe: Balken + Pfeilspitze vom Eingabefeld in den Bus
+    if dir = 1 then
+    begin
+      AddBar(1.0, 1.0, 2.6, 1.599);
+      AddPoly(3.495, 0.76, 4.577 - 3.495, 2.826 - 0.76, [0, 0, 21600, 10800, 0, 21600], false);
+    end
+    else
+    begin
+      AddBar(1.001, 19.2, 2.6, 1.599);
+      AddPoly(3.496, 18.96, 4.578 - 3.496, 21.026 - 18.96, [0, 0, 21600, 10800, 0, 21600], false);
+    end;
+    sdir := 2; x0 := PX_(1.0);
+  end
+  else if the_shape = sh_RAM_FDB then
+    begin AddDown(4.036, 16.449, 1.876, 2.978, 14855.38, 5155.46, true); sdir := 0; y0 := PY_(16.449 + 2.978); end
+  else if the_shape = sh_RAM_TDB then
+    begin AddDown(5.964, 16.434, 1.876, 2.868, 14554.18, 5638.79, false); sdir := 1; y0 := PY_(16.434); end
+  else if the_shape = sh_INS_FDB then
+    UpRight(10.803, 7.385, 0.978, 12.077, 10.803, 6.397, 2.104, 1.774, 16200, 5400)
+  else if the_shape = sh_INS_TAB then
+    begin AddDown(14.166, 2.56, 1.494, 3.925, 16200, 5400, true); sdir := 0; y0 := PY_(6.571); end
+  else if the_shape = sh_PC_TAB then
+    begin AddDown(18.764, 2.56, 1.493, 3.925, 16200, 5400, true); sdir := 0; y0 := PY_(6.571); end
+  else if the_shape = sh_PC_FCO then
+    begin AddRight(15.788, 6.455, 2.733, 1.658, 14481.64, 6054.25); sdir := 2; x0 := PX_(15.788); end
+  else if the_shape = sh_MPC_FCO then
+    begin AddDown(13.02, 7.996, 1.024, 2.878, 18246.34, 5710.83, false); sdir := 1; y0 := PY_(7.996); end
+  else if the_shape = sh_ACC_PM then
+    UpRight(22.627, 11.07, 0.977, 8.93, 22.627, 10.335, 1.95, 1.89, 16200, 5400)
+  else if the_shape = sh_ACC_TDB then
+    begin AddDown(25.267, 12.096, 1.89, 7.337, 18656.42, 5208.67, false); sdir := 1; y0 := PY_(12.096); end;
+
+  if (Length(polys) = 0) or (not FGdipOK) then
+  begin
+    if the_shape <> nil then BlinkShape(the_shape);   // unbekannter Pfad: wie frueher blinken
+    exit;
+  end;
+
+  tm_stop := false;
+
+  // Begrenzungsrechteck aller Teilflaechen (Pixel relativ zu im_stop)
+  bx := MaxInt; by := MaxInt; ex := -MaxInt; ey := -MaxInt;
+  for i := 0 to High(polys) do
+    for j := 0 to High(polys[i]) do
+    begin
+      bx := Min(bx, Floor(polys[i][j].X) - 1);
+      by := Min(by, Floor(polys[i][j].Y) - 1);
+      ex := Max(ex, Ceil(polys[i][j].X) + 1);
+      ey := Max(ey, Ceil(polys[i][j].Y) + 1);
+    end;
+  bx := Max(bx, 0); by := Max(by, 0);
+  ex := Min(ex, im_stop.Width); ey := Min(ey, im_stop.Height);
+  PB_W := ex - bx; PB_H := ey - by;
+  if (PB_W <= 0) or (PB_H <= 0) then begin tm_stop := true; exit; end;
+  n := PB_W * PB_H;
+  SetLength(PB_Cov, n); SetLength(PB_S, n); SetLength(PB_Buf, n);
+
+  // Pfeilform einmal geglaettet in eine Maske zeichnen
+  FillChar(PB_Buf[0], n * 4, 0);
+  if GdipCreateBitmapFromScan0(PB_W, PB_H, PB_W * 4, PIXFMT_32ARGB, @PB_Buf[0], img) = 0 then
+  begin
+    GdipGetImageGraphicsContext(img, g);
+    GdipSetSmoothingMode(g, 4);
+    GdipTranslateWorldTransform(g, -bx, -by, 0);
+    GdipCreateSolidFill($FFFFFFFF, br);
+    for i := 0 to High(polys) do
+    begin
+      GdipCreatePath(0, p);
+      GdipAddPathPolygon(p, @polys[i][0], Length(polys[i]));
+      GdipFillPath(g, br, p);
+      GdipDeletePath(p);
+    end;
+    GdipDeleteBrush(br);
+    GdipDeleteGraphics(g);
+    GdipDisposeImage(img);
+  end;
+
+  // je Pixel: Deckung und Weg ab der Quelle
+  PB_Len := 1;
+  for j := 0 to PB_H - 1 do
+    for i := 0 to PB_W - 1 do
+    begin
+      n := j * PB_W + i;
+      PB_Cov[n] := PB_Buf[n] shr 24;
+      px := bx + i + 0.5;
+      py := by + j + 0.5;
+      if kind = 0 then
+        case sdir of
+          0: s := y0 - py;
+          1: s := py - y0;
+        else s := px - x0;
+        end
+      else
+      begin
+        if py >= yb then
+          s := y0 - py                                  // senkrechter Teil
+        else if px >= xr then
+          s := (y0 - yb) + arc + (px - xr)              // waagrechter Teil
+        else
+        begin                                           // Ecke: um die innere Ecke herum
+          th := ArcTan2(yb - py, xr - px);
+          if th < 0 then th := 0;
+          if th > Pi / 2 then th := Pi / 2;
+          s := (y0 - yb) + th / (Pi / 2) * arc;
+        end;
+      end;
+      if s < 0 then s := 0;
+      PB_S[n] := s;
+      if (PB_Cov[n] > 0) and (s > PB_Len) then PB_Len := s;
+    end;
+
+  if the_shape <> nil then c := ColorToRGB(the_shape.Brush.Color)
+  else if dir = 1 then c := ColorToRGB(sh_PC_TAB.Brush.Color)
+  else c := ColorToRGB(sh_RAM_FDB.Brush.Color);
+  PB_RGB := (Cardinal(Red(c)) shl 16) or (Cardinal(Green(c)) shl 8) or Cardinal(Blue(c));
+
+  // Zeichenflaeche direkt ueber dem Hintergrundbild (unter Beschriftungen/Knoepfen)
+  if PB_Box = nil then
+  begin
+    PB_Box := TPaintBox.Create(Self);
+    PB_Box.Parent := im_stop.Parent;
+    PB_Box.OnPaint := @PathShapePaint;
+  end;
+  PB_Box.Visible := false;
+  PB_Box.SetBounds(im_stop.Left + bx, im_stop.Top + by, PB_W, PB_H);
+  im_stop.Parent.SetControlIndex(PB_Box, im_stop.Parent.GetControlIndex(im_stop) + 1);
+  oldDB := im_stop.Parent.DoubleBuffered;
+  im_stop.Parent.DoubleBuffered := true;   // kein Flackern beim Neuzeichnen
+  PathProgress := 0;
+  PB_Box.Visible := true;
+
+  t0 := GetTickCount64;
+  repeat
+    el := GetTickCount64 - t0;
+    if el >= PATH_SWEEP_MS then x := 1 else x := el / PATH_SWEEP_MS;
+    PathProgress := x * x * (3 - 2 * x);   // weich anfahren und abbremsen
+    PB_Box.Invalidate;
+    Application.ProcessMessages;
+    Sleep(10);
+  until el >= PATH_SWEEP_MS + PATH_HOLD_MS;
+
+  PB_Box.Visible := false;
+  im_stop.Parent.DoubleBuffered := oldDB;
+  tm_stop := true;
+end;
+
+
 procedure Tfrm_gmain.Button2Click(Sender: TObject);
 begin
  BlinkShape(sh_INS_FDB);
@@ -2622,12 +2969,31 @@ var resultat : integer;
 begin
 old_bonsai_mode:=bonsai_mode;
 if bonsai_mode=true
-   then frm_options.rg_inst_set.ItemIndex:=1
-   else frm_options.rg_inst_set.ItemIndex:=0;
+   then frm_options.InstSet:=1
+   else frm_options.InstSet:=0;
+frm_options.ScrollPercent := ScrollPercent;
+frm_options.DarkMode := FDark;
+ThemeDialog(frm_options);
 resultat:=frm_options.ShowModal;
 if resultat=mrOK then
    begin
-     if frm_options.rg_inst_set.ItemIndex=1
+     // Design (hell/dunkel) wie mit F2 umschalten und speichern
+     if frm_options.DarkMode <> FDark then ThemeBtnClick(Sender);
+     if frm_options.ScrollPercent <> ScrollPercent then
+       begin
+       ScrollPercent := frm_options.ScrollPercent;
+       try
+         ForceDirectories(ExtractFilePath(ThemeIniName));
+         with TIniFile.Create(ThemeIniName) do
+         try
+           WriteInteger('Scroll', 'Percent', ScrollPercent);
+         finally
+           Free;
+         end;
+       except
+       end;
+       end;
+     if frm_options.InstSet=1
         then
             begin
             bonsai_mode:=true
