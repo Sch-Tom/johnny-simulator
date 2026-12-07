@@ -55,8 +55,13 @@ Nur `Programm/` (modernes Design):
 
 - Heller Hintergrund mit Karten, geglättete Formen (GDI+), Windows-11-Bedienelemente,
   Schriften Consolas/Segoe UI, flache Tabellen, Schieberegler für die Geschwindigkeit.
+- **Klassisches Design umschaltbar:** In **Options → Appearance (Classic /
+  Light / Dark)** lässt sich auch der ursprüngliche Metall-Look wählen. Alle
+  Funktionen der modernen Version (Mausrad, Pfad-Animation, Korrekturen an der
+  RAM-Tabelle usw.) gelten dann weiter, nur das Aussehen entspricht
+  `johnny-klassisch.exe`.
 - **Dark Mode:** Umschalten in **Options → Appearance (Light / Dark)** oder mit
-  der Taste **F2**. Die Wahl wird in `%LOCALAPPDATA%\Johnny\johnny.ini`
+  der Taste **F2** (F2 wirkt nur im modernen Design). Die Wahl wird in `%LOCALAPPDATA%\Johnny\johnny.ini`
   gespeichert. Dunkel werden auch Titelleiste, Windows-Buttons, Bildlaufleisten
   und die Fenster „Edit RAM Line“ und „Johnny Options“.
 - **Optionen-Fenster:** Eigenes Design passend zum hellen/dunklen Thema, mit

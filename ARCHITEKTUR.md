@@ -185,9 +185,26 @@ exe. Fehlen sie dort, entpackt die Funktion die eingebettete Kopie nach
   aus (Enter = OK, Esc = Cancel, Pfeiltasten/Mausrad = Regler). `DarkMode`
   wählt die Farbpalette; die Titelleiste setzt der Dialog in `FormShow` selbst,
   weil `ShowModal` das Fenster neu erzeugt.
-- `ThemeBtnClick` (per F2 aus `FormKeyDownInfo` oder nach **OK** in den Optionen,
-  wenn sich das Design geändert hat) schaltet um und speichert die Wahl in
-  `%LOCALAPPDATA%\Johnny\johnny.ini`. `FormCreate` liest sie vor `ApplyTheme`.
+- `SetDesign(AClassic, ADark)` (nach **OK** in den Optionen; F2 ruft über
+  `ThemeBtnClick` nur hell/dunkel auf) schaltet um und speichert die Wahl
+  (`Dark`, `Classic`) in `%LOCALAPPDATA%\Johnny\johnny.ini`. `FormCreate` liest
+  sie vor `ApplyTheme`.
+
+### Klassisches Design in `Programm/`
+
+- `FClassic` bzw. die globale Variable `ClassicOn` schalten auf den Metall-Look
+  von `Programm_klassisch/` um: Hintergrund, Farben, Schriften, Bildlaufleiste
+  `sb_speed` statt `FSpeedBar`, Ctrl-Icon `HD_BITBTN2_CLASSIC` mit
+  Kontrollkästchen. Die Funktionen bleiben die der modernen Version.
+- `ThemeNative` setzt in Classic `SetWindowTheme(h, ' ', ' ')`, damit die
+  Bedienelemente ohne Windows-Design gezeichnet werden wie im Original.
+- Die Überschriften der Gruppenrahmen sind auch hier eigene, deckende Panels
+  (`MakeClassicTitle`): Mit aktiven Windows-Designs zeichnet die LCL den Text
+  eines `TGroupBox` durchsichtig, sodass die Rahmenlinie hindurchläuft.
+- `FormCreate` merkt sich das Layout im klassischen Zustand und zusätzlich die
+  Tabellenmaße des modernen Designs (`TitleFontHM`, `DefRowHM`), weil die
+  automatische Zeilenhöhe von der Schrift abhängt. So stimmt die Darstellung
+  auch nach einem Wechsel zur Laufzeit.
 
 ### RAM-Tabelle
 

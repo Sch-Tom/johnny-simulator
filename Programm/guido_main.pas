@@ -21,7 +21,9 @@ MODIFIED VERSION ("responsive version"), November 2026:
 - DPI awareness, new high-resolution icons, standard micro code
   embedded in the exe, splash screen disabled
 - modern design ("Modern hell"): light background, GDI+, Segoe UI/Consolas
-- switchable dark mode (button next to Ctrl or F2, setting is saved)
+- design selectable in the options: Classic (original metal look),
+  Light or Dark; F2 toggles light/dark, the setting is saved
+- smooth mouse wheel scrolling, path animation (all designs)
 - RAM table: no stray selection or highlight remnants
 - license notice in the title bar, license info window on F1
 The simulation logic itself is unchanged. The modifications are
@@ -62,12 +64,32 @@ type
 
   { Tfrm_gmain }
 
+  // Originalaussehen eines Elements (fuer das klassische Design)
+  TOrigLook = record
+    Ctrl: TControl;
+    ParentColor, ParentFont: boolean;
+    Color, FontColor: TColor;
+    FontName: string;
+    FontQuality: TFontQuality;
+    BrushColor, PenColor: TColor;   // nur TShape
+  end;
+
+  // Originalaussehen einer Tabelle
+  TOrigGridLook = record
+    Grid: TStringGrid;
+    Flat, FocusRect: boolean;
+    TitleStyle: TTitleStyle;
+    TitleFontName: string;
+    TitleFontColor, FixedColor, LineColor: TColor;
+  end;
+
   // Originalposition/-groesse eines Elements (fuer responsive Skalierung)
   TOrigLayout = record
     Ctrl: TControl;
     L, T, W, H: integer;
     FontH, TitleFontH: integer;
     DefRowH, DefColW: integer;
+    TitleFontHM, DefRowHM: integer;  // Tabellen im modernen Design (andere Schrift)
     ColW: array of integer;
     InBar: boolean;     // liegt in der Werkzeugleiste (Panel1)
     Glyph: TBitmap;     // Originalicon (nur TBitBtn)
@@ -270,6 +292,20 @@ type
     FMetal: TJPEGImage;
     FBgW, FBgH: integer;
     procedure RenderBackground;
+    procedure RenderBackgroundModern;
+    procedure RenderBackgroundClassic;
+  private
+    // Klassisches Design (Metall-Look des Originals), in den Optionen waehlbar
+    FClassic: boolean;
+    FLook: array of TOrigLook;
+    FGridLook: array[0..2] of TOrigGridLook;
+    FOrigBar, FOrigHide: TPanelBevel;
+    FOrigMacroCap, FOrigMicroCap, FOrigBtn2Hint: string;
+    FOrigBtn2ShowHint: boolean;
+    procedure SaveLook;
+    procedure RestoreLook;
+    procedure ApplyModernLook;
+    procedure SetDesign(AClassic, ADark: boolean);
   private
     // Modernes Design
     FGdipToken: PtrUInt;
@@ -282,6 +318,7 @@ type
     FDark: boolean;
     FTextCtrls: TList;
     FGbMacroLbl, FGbMicroLbl: TPanel;   // Ueberschriften der Gruppenrahmen
+    FGbMacroLblC, FGbMicroLblC: TPanel; // dieselben im klassischen Design
     procedure ApplyColors;
     procedure ThemeBtnClick(Sender: TObject);
   public
@@ -291,6 +328,7 @@ type
 var
   frm_gmain: Tfrm_gmain;
   DarkModeOn: boolean = false;   // aktuelles Design (auch fuer Dialogfenster)
+  ClassicOn: boolean = false;    // klassisches Design (Metall-Look, Windows-Standard)
 
   // =============================================================
   // Variablen
@@ -439,10 +477,20 @@ function DM_DwmSetWindowAttribute(hwnd: PtrUInt; attr: LongWord; pv: Pointer; cb
 function DM_SetWindowPos(hwnd, after: PtrUInt; x, y, cx, cy: LongInt; flags: LongWord): LongBool; stdcall; external 'user32.dll' name 'SetWindowPos';
 function DM_InvalidateRect(hwnd: PtrUInt; r: Pointer; erase: LongBool): LongBool; stdcall; external 'user32.dll' name 'InvalidateRect';
 
+// Leerer Theme-Name: schaltet die Windows-Visual-Styles fuer ein Element ab
+const
+  NoTheme: array[0..1] of WideChar = (' ', #0);
+
 // Farbe je nach Design: hell oder dunkel
 function TC(light, dark: TColor): TColor;
 begin
   if DarkModeOn then Result := dark else Result := light;
+end;
+
+// Farbe je nach Design: klassisch, hell oder dunkel
+function TK(classic, light, dark: TColor): TColor;
+begin
+  if ClassicOn then Result := classic else Result := TC(light, dark);
 end;
 
 // Windows-eigene Bedienelemente (Buttons, Bildlaufleisten, Eingabefelder,
@@ -465,6 +513,31 @@ begin
   begin
     c := W.Controls[i];
     if not (c is TWinControl) then continue;
+    // Klassisch: Windows-Visual-Styles aus -> 3D-Optik wie im Original.
+    // Modern: Kontrollkaestchen, Rahmen und Bildlaufleisten wieder im Standard-Theme.
+    if (c is TCustomCheckBox) or (c is TCustomGroupBox) or (c is TScrollBar) then
+    try
+      DM_AllowDarkModeForWindow(TWinControl(c).Handle, False);
+      if ClassicOn then
+        DM_SetWindowTheme(TWinControl(c).Handle, @NoTheme[0], @NoTheme[0])
+      else
+        DM_SetWindowTheme(TWinControl(c).Handle, nil, nil);
+      DM_InvalidateRect(TWinControl(c).Handle, nil, True);
+    except
+    end;
+    if ClassicOn and ((c is TButton) or (c is TBitBtn) or (c is TCustomGrid) or (c is TCustomEdit) or
+       (c is TCustomComboBox) or (c is TTrackBar) or (c is TCustomSpinEdit)) then
+    try
+      DM_AllowDarkModeForWindow(TWinControl(c).Handle, False);
+      // Tabellen behalten wie im Original die schmalen Windows-Bildlaufleisten
+      if c is TCustomGrid then
+        DM_SetWindowTheme(TWinControl(c).Handle, nil, nil)
+      else
+        DM_SetWindowTheme(TWinControl(c).Handle, @NoTheme[0], @NoTheme[0]);
+      DM_InvalidateRect(TWinControl(c).Handle, nil, True);
+    except
+    end
+    else
     if (c is TButton) or (c is TBitBtn) or (c is TCustomGrid) or (c is TCustomEdit) or
        (c is TCustomComboBox) or (c is TTrackBar) or (c is TCustomSpinEdit) then
     begin
@@ -528,7 +601,9 @@ var
         TControlHack(c).Font.Color := cText;
         try
           DM_AllowDarkModeForWindow(TWinControl(c).Handle, DarkModeOn);
-          if DarkModeOn then
+          if ClassicOn then
+            DM_SetWindowTheme(TWinControl(c).Handle, @NoTheme[0], @NoTheme[0])
+          else if DarkModeOn then
             DM_SetWindowTheme(TWinControl(c).Handle, 'DarkMode_Explorer', nil)
           else
             DM_SetWindowTheme(TWinControl(c).Handle, 'Explorer', nil);
@@ -541,6 +616,9 @@ var
       begin
         TControlHack(c).Font.Color := cText;
         try
+          if ClassicOn then
+            DM_SetWindowTheme(TWinControl(c).Handle, @NoTheme[0], @NoTheme[0])
+          else
           if DarkModeOn then
             DM_SetWindowTheme(TWinControl(c).Handle, 'DarkMode_DarkTheme', nil)
           else
@@ -556,8 +634,9 @@ var
 begin
   F.Color := TC(clDefault, RGBToColor($17, $21, $33));
   cText := TC(clBlack, RGBToColor($E2, $E8, $F0));
-  Walk(F);
+  // erst die Windows-Elemente, dann Feinheiten (Kontrollkaestchen, Rahmen)
   ThemeNative(F);
+  Walk(F);
 end;
 
 // Datei, in der das gewaehlte Design gespeichert wird
@@ -1427,10 +1506,10 @@ procedure Tfrm_gmain.sg_MPMDrawCell(Sender: TObject; aCol, aRow: Integer;
 var s : string;
 begin
   if (ARow=sg_MPM.Row) then begin
-    sg_MPM.Canvas.Brush.Color := TC(RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12));   // aktuelle Zeile
+    sg_MPM.Canvas.Brush.Color := TK(clYellow, RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12));   // aktuelle Zeile
     sg_MPM.Canvas.FillRect(aRect);
     // Hier kommt der Versuch
-    sg_MPM.Canvas.Font.Color := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
+    sg_MPM.Canvas.Font.Color := TK(clBlack, RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
     s:= sg_MPM.Cells[ACol,ARow];
     sg_MPM.Canvas.TextRect(ARect,ARect.Left+4,(ARect.Top+ARect.Bottom-sg_MPM.Canvas.TextHeight('Ag')) div 2,s);
     // Ende Versuch
@@ -1464,14 +1543,18 @@ begin
   cv := sg_RAM.Canvas;
   if ARow = sg_RAM.Row then
     begin
-    if ACol <= 2 then cv.Brush.Color := TC(RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12))   // aktuelle Zeile
-    else cv.Brush.Color := TC(RGBToColor($FB, $E7, $A0), RGBToColor($5A, $47, $14));
+    if ACol <= 2 then cv.Brush.Color := TK(clYellow, RGBToColor($FF, $F1, $B8), RGBToColor($4A, $3B, $12))   // aktuelle Zeile
+    else cv.Brush.Color := TK($00D0D0, RGBToColor($FB, $E7, $A0), RGBToColor($5A, $47, $14));
     end
-  else if ACol = 0 then cv.Brush.Color := sg_RAM.FixedColor
-  else if ACol > 2 then cv.Brush.Color := TC(RGBToColor($F4, $F6, $F9), RGBToColor($1A, $25, $38))
+  else if ACol = 0 then
+    begin
+    if ClassicOn then exit;                   // klassisch: Adressspalte im Windows-Stil
+    cv.Brush.Color := sg_RAM.FixedColor;
+    end
+  else if ACol > 2 then cv.Brush.Color := TK(clSilver, RGBToColor($F4, $F6, $F9), RGBToColor($1A, $25, $38))
   else cv.Brush.Color := sg_RAM.Color;
   cv.Brush.Style := bsSolid;
-  cv.Font.Color := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
+  cv.Font.Color := TK(clBlack, RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
   cv.FillRect(aRect);
   s := sg_RAM.Cells[ACol,ARow];
   cv.TextRect(ARect, ARect.Left+4, (ARect.Top+ARect.Bottom-cv.TextHeight('Ag')) div 2, s);
@@ -1671,6 +1754,8 @@ procedure Tfrm_gmain.FormCreate(Sender: TObject);
 var
   rs_metal: TResourceStream;
   gsi: TGdiplusStartupInput;
+  i: integer;
+  startClassic: boolean;
 begin
 ed_AB.text:='0';
 ed_DB.text:='0';
@@ -1722,15 +1807,19 @@ try
   with TIniFile.Create(ThemeIniName) do
   try
     FDark := ReadBool('Design', 'Dark', false);
+    FClassic := ReadBool('Design', 'Classic', false);
     ScrollPercent := EnsureRange(ReadInteger('Scroll', 'Percent', 100), 20, 300);
   finally
     Free;
   end;
 except
 end;
-DarkModeOn := FDark;
-
-// Modernes Design (Farben, Schriften, Regler) - vor dem Merken des Layouts
+// Layout immer im Originalzustand (klassisch) merken, unabhaengig vom
+// gespeicherten Design - sonst stimmen nach einem Wechsel die Tabellenmasse nicht
+startClassic := FClassic;
+FClassic := True;
+ClassicOn := True;
+DarkModeOn := False;
 ApplyTheme;
 
 // Responsive: Originallayout merken, ab jetzt bei Groessenaenderung skalieren
@@ -1739,9 +1828,20 @@ FDesignH := ClientHeight;
 FTopH := Panel1.Height;
 SetLength(FLayout, 0);
 RecordLayout(Self);
+// Tabellenmasse des modernen Designs zusaetzlich merken (Consolas / Segoe UI)
+FClassic := False;
+ApplyColors;
+for i := 0 to High(FLayout) do
+  if FLayout[i].Ctrl is TStringGrid then
+  begin
+    FLayout[i].TitleFontHM := TStringGrid(FLayout[i].Ctrl).TitleFont.Height;
+    FLayout[i].DefRowHM := TStringGrid(FLayout[i].Ctrl).DefaultRowHeight;
+  end;
+// gespeichertes Design anwenden
+FClassic := startClassic;
 FLayoutReady := true;
+ApplyColors;
 OnResize := @FormResizeScale;
-ApplyScale;
 // Nach dem Anzeigen noch einmal skalieren: Windows passt die DPI-Skalierung
 // erst beim Oeffnen des Fensters an, sonst passt der Inhalt anfangs nicht.
 Application.QueueAsyncCall(@DeferredScale, 0);
@@ -1785,9 +1885,12 @@ begin
       FLayout[n].Glyph := TBitmap.Create;
       FLayout[n].Glyph.Assign(TBitBtn(c).Glyph);
       resname := 'HD_' + UpperCase(c.Name);
-      // im dunklen Modus Icon-Variante mit heller Schrift (falls vorhanden)
-      if DarkModeOn and (FindResource(HInstance, PChar(resname + '_DARK'), PChar(10)) <> 0) then
-        resname := resname + '_DARK';      if FindResource(HInstance, PChar(resname), PChar(10)) <> 0 then
+      // klassisch / dunkel: eigene Icon-Variante (falls vorhanden)
+      if ClassicOn and (FindResource(HInstance, PChar(resname + '_CLASSIC'), PChar(10)) <> 0) then
+        resname := resname + '_CLASSIC'
+      else if DarkModeOn and (FindResource(HInstance, PChar(resname + '_DARK'), PChar(10)) <> 0) then
+        resname := resname + '_DARK';
+      if FindResource(HInstance, PChar(resname), PChar(10)) <> 0 then
       begin
         png := TPortableNetworkGraphic.Create;
         rs := TResourceStream.Create(HInstance, resname, PChar(10));
@@ -1806,6 +1909,8 @@ begin
     FLayout[n].TitleFontH := 0;
     FLayout[n].DefRowH := 0;
     FLayout[n].DefColW := 0;
+    FLayout[n].TitleFontHM := 0;
+    FLayout[n].DefRowHM := 0;
     if c is TStringGrid then
     begin
       g := TStringGrid(c);
@@ -1898,9 +2003,19 @@ begin
       if c is TStringGrid then
       begin
         g := TStringGrid(c);
-        if FLayout[i].TitleFontH <> 0 then
-          g.TitleFont.Height := Round(FLayout[i].TitleFontH * f);
-        g.DefaultRowHeight := Round(FLayout[i].DefRowH * fy);
+        // Classic: Masse des Originals, modern: Masse mit der modernen Schrift
+        if FClassic or (FLayout[i].DefRowHM = 0) then
+        begin
+          if FLayout[i].TitleFontH <> 0 then
+            g.TitleFont.Height := Round(FLayout[i].TitleFontH * f);
+          g.DefaultRowHeight := Round(FLayout[i].DefRowH * fy);
+        end
+        else
+        begin
+          if FLayout[i].TitleFontHM <> 0 then
+            g.TitleFont.Height := Round(FLayout[i].TitleFontHM * f);
+          g.DefaultRowHeight := Round(FLayout[i].DefRowHM * fy);
+        end;
         g.DefaultColWidth := Round(FLayout[i].DefColW * fx);
         for j := 0 to High(FLayout[i].ColW) do
           if j < g.ColCount then
@@ -1919,6 +2034,261 @@ end;
 // Formen werden in X und Y getrennt skaliert (passen so zu den Bedien-
 // elementen), Texte immer gleichmaessig -> keine verzerrte Schrift.
 procedure Tfrm_gmain.RenderBackground;
+begin
+  if FClassic then RenderBackgroundClassic else RenderBackgroundModern;
+end;
+
+// Hintergrund im klassischen Design (Metall-Look des Originals),
+// unveraendert aus der klassischen Version uebernommen.
+procedure Tfrm_gmain.RenderBackgroundClassic;
+const
+  K = 1123.0 / 29.7;        // Pixel pro cm im Originalbild (1123 x 794)
+  SHADOW_X = 0.105;         // Schattenversatz in cm
+  SHADOW_Y = 0.175;
+var
+  bmp: TBitmap;
+  W, H, pass, i: integer;
+  sx, sy, fs, ox, oy, y: double;
+  cGreen, cBlue, cGray, cOrange, cDark, cTitle: TColor;
+  showCU: boolean;    // Innenteile des Steuerwerks zeichnen?
+
+  function MX(cm: double): integer;
+  begin
+    Result := Round((cm + ox) * K * sx);
+  end;
+
+  function MY(cm: double): integer;
+  begin
+    Result := Round((cm + oy) * K * sy);
+  end;
+
+  procedure SetFill(c: TColor; border: boolean);
+  begin
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Pen.Style := psSolid;
+    bmp.Canvas.Pen.Width := 1;
+    if pass = 0 then
+    begin
+      bmp.Canvas.Brush.Color := clBlack;
+      bmp.Canvas.Pen.Color := clBlack;
+    end
+    else
+    begin
+      bmp.Canvas.Brush.Color := c;
+      if border then bmp.Canvas.Pen.Color := clBlack
+                else bmp.Canvas.Pen.Color := c;
+    end;
+  end;
+
+  procedure Box(x, y, w, h: double; c: TColor; border: boolean);
+  begin
+    SetFill(c, border);
+    bmp.Canvas.Rectangle(MX(x), MY(y), MX(x + w) + 1, MY(y + h) + 1);
+  end;
+
+  // Polygon in Einheiten 0..21600 (wie die Formen in LibreOffice)
+  procedure Poly(x, y, w, h: double; const u: array of double; mv: boolean; c: TColor);
+  var
+    pts: array of TPoint;
+    j, n: integer;
+    py: double;
+  begin
+    n := Length(u) div 2;
+    SetLength(pts, n);
+    for j := 0 to n - 1 do
+    begin
+      py := u[2 * j + 1];
+      if mv then py := 21600 - py;
+      pts[j] := Point(MX(x + w * u[2 * j] / 21600), MY(y + h * py / 21600));
+    end;
+    SetFill(c, false);
+    bmp.Canvas.Polygon(pts);
+  end;
+
+  // Pfeil nach unten (mv = true: nach oben); a0 = Hoehe Spitzenansatz, a1 = Schaftrand
+  procedure DownArrow(x, y, w, h, a0, a1: double; mv: boolean; c: TColor);
+  begin
+    Poly(x, y, w, h, [a1, 0, 21600 - a1, 0, 21600 - a1, a0, 21600, a0,
+                      10800, 21600, 0, a0, a1, a0], mv, c);
+  end;
+
+  // Pfeil nach rechts; a0 = Breite bis Spitzenansatz, a1 = Schaftrand
+  procedure RightArrow(x, y, w, h, a0, a1: double; c: TColor);
+  begin
+    Poly(x, y, w, h, [0, a1, a0, a1, a0, 0, 21600, 10800,
+                      a0, 21600, a0, 21600 - a1, 0, 21600 - a1], false, c);
+  end;
+
+  // Dreieck nach rechts (Pfeilspitze links an den Bussen)
+  procedure TriRight(xb, xa, y1, y2: double; c: TColor);
+  begin
+    SetFill(c, false);
+    bmp.Canvas.Polygon([Point(MX(xb), MY(y1)), Point(MX(xa), MY((y1 + y2) / 2)),
+                        Point(MX(xb), MY(y2))]);
+  end;
+
+  procedure RoundBox(x, y, w, h: double; c: TColor);
+  var
+    r: double;
+  begin
+    SetFill(c, true);
+    r := 3600 / 21600 * Min(w, h);
+    bmp.Canvas.RoundRect(MX(x), MY(y), MX(x + w) + 1, MY(y + h) + 1,
+                         Round(2 * r * K * sx), Round(2 * r * K * sy));
+  end;
+
+  // Alle gefuellten Formen (pass 0 = Schatten, pass 1 = Formen)
+  procedure Shapes;
+  begin
+    Box(4.197, 19.201, 24.503, 1.599, cGreen, false);              // Data Bus
+    Box(2.386, 3.469, 7.178, 12.936, cGray, true);                 // RAM aussen
+    DownArrow(4.036, 16.449, 1.876, 2.978, 14855.38, 5155.46, true, cGreen);   // db->ram
+    DownArrow(5.964, 16.434, 1.876, 2.868, 14554.18, 5638.79, false, cGreen);  // ram->db
+    if showCU then Box(12.935, 6.571, 2.708, 1.366, cGray, true);                 // Instruction Register
+    if showCU then Box(10.803, 7.385, 0.978, 12.077, cGreen, false);              // Bus zum IR
+    if showCU then RightArrow(10.803, 6.397, 2.104, 1.774, 16200, 5400, cGreen);
+    if showCU then RightArrow(15.788, 6.455, 2.733, 1.658, 14481.64, 6054.25, cBlue);       // IR -> PC
+    if showCU then Box(18.603, 6.571, 1.849, 1.337, cGray, true);                 // Program Counter
+    if showCU then DownArrow(13.02, 7.996, 1.024, 2.878, 18246.34, 5710.83, false, cOrange); // IR -> Microcode
+    if showCU then Box(12.735, 10.959, 4.797, 7.728, cGray, true);                // Microcode aussen
+    if showCU then Box(12.744, 12.288, 4.787, 5.296, cGray, true);                // Microcode innen
+    Box(24.591, 8.113, 3.091, 3.925, cGray, true);                 // Akkumulator
+    Box(22.627, 11.07, 0.977, 8.93, cGreen, false);                // Bus zum Akku
+    RightArrow(22.627, 10.335, 1.95, 1.89, 16200, 5400, cGreen);
+    DownArrow(25.267, 12.096, 1.89, 7.337, 18656.42, 5208.67, false, cGreen); // acc->db
+    Box(2.394, 4.565, 7.152, 10.817, cGray, true);                 // RAM innen
+    RoundBox(22.504, 8.79, 1.308, 1.034, cDark);                   // "= 0 ?"-Lampe
+    Box(4.349, 1.0, 16.818, 1.599, cBlue, false);                  // Address Bus
+    DownArrow(4.814, 2.559, 1.876, 0.881, 9160.21, 6283.22, false, cBlue);    // Bus -> RAM
+    if showCU then DownArrow(14.166, 2.56, 1.494, 3.925, 16200, 5400, true, cBlue);          // IR -> Bus
+    if showCU then DownArrow(18.764, 2.56, 1.493, 3.925, 16200, 5400, true, cBlue);          // PC -> Bus
+    TriRight(3.495, 4.577, 0.76, 2.826, cBlue);                    // Spitze Address Bus
+    Box(1.0, 1.0, 2.528, 1.599, cBlue, false);
+    TriRight(3.496, 4.578, 18.96, 21.026, cGreen);                 // Spitze Data Bus
+    Box(1.001, 19.2, 2.528, 1.599, cGreen, false);
+  end;
+
+  procedure Txt(const s: string; x, yc, pt: double; c: TColor);
+  begin
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := 'Arial';
+    bmp.Canvas.Font.Style := [fsBold];
+    bmp.Canvas.Font.Color := c;
+    bmp.Canvas.Font.Height := -Max(6, Round(pt * 96 / 72 * fs));
+    bmp.Canvas.TextOut(MX(x), MY(yc) - bmp.Canvas.TextHeight(s) div 2, s);
+  end;
+
+  procedure Txt2(const s1, s2: string; x, yc, pt: double; c: TColor);
+  var
+    lh, y0: integer;
+  begin
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := 'Arial';
+    bmp.Canvas.Font.Style := [fsBold];
+    bmp.Canvas.Font.Color := c;
+    bmp.Canvas.Font.Height := -Max(6, Round(pt * 96 / 72 * fs));
+    lh := bmp.Canvas.TextHeight('Ag');   // Zeilenhoehe passend zur Schrift
+    y0 := MY(yc) - lh;
+    bmp.Canvas.TextOut(MX(x), y0, s1);
+    bmp.Canvas.TextOut(MX(x), y0 + lh, s2);
+  end;
+
+begin
+  if (im_stop = nil) then exit;
+  W := im_stop.Width;
+  H := im_stop.Height;
+  if (W < 10) or (H < 10) then exit;
+  if (W = FBgW) and (H = FBgH) then exit;   // Groesse unveraendert
+  FBgW := W;
+  FBgH := H;
+
+  sx := W / 1123.0;
+  sy := H / 794.0;
+  showCU := not pn_hide_ctrl.Visible;
+  // Schrift gleichmaessig skalieren: Mittel aus Breite/Hoehe, aber nie breiter als Platz da ist
+  fs := Min(sx, Sqrt(sx * sy));
+
+  cGreen  := RGBToColor($00, $FF, $81);
+  cBlue   := RGBToColor($99, $CC, $FF);
+  cGray   := RGBToColor($C0, $C0, $C0);
+  cOrange := RGBToColor($FF, $99, $66);
+  cDark   := RGBToColor($66, $66, $66);
+  cTitle  := RGBToColor($C0, $C0, $C0);
+
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(W, H);
+    ox := 0;
+    oy := 0;
+
+    // Metalloberflaeche
+    if FMetal <> nil then
+      bmp.Canvas.StretchDraw(Rect(0, 0, MX(29.7), MY(21.907)), FMetal)
+    else
+      bmp.Canvas.GradientFill(Rect(0, 0, W, H), RGBToColor($A0, $A0, $A0),
+                              RGBToColor($60, $60, $60), gdVertical);
+
+    // Schatten
+    pass := 0;
+    ox := SHADOW_X;
+    oy := SHADOW_Y;
+    Shapes;
+    ox := 0;
+    oy := 0;
+
+    // Gestrichelte Trennlinien
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := cGray;
+    bmp.Canvas.Pen.Style := psClear;
+    for i := 0 to 1 do
+    begin
+      y := 0;
+      while y < 21.9 do
+      begin
+        if i = 0 then
+          bmp.Canvas.FillRect(MX(10.125), MY(y), Max(MX(10.225), MX(10.125) + 1), Max(MY(y + 0.197), MY(y) + 1))
+        else
+          bmp.Canvas.FillRect(MX(21.593), MY(y), Max(MX(21.693), MX(21.593) + 1), Max(MY(y + 0.197), MY(y) + 1));
+        y := y + 0.394;
+      end;
+    end;
+
+    // Formen
+    pass := 1;
+    Shapes;
+
+    // Weisse Linie mit Pfeil vom Akku ("= 0 ?" -> Steuerwerk)
+    bmp.Canvas.Pen.Style := psSolid;
+    bmp.Canvas.Pen.Color := clWhite;
+    bmp.Canvas.Pen.Width := Max(1, Round(fs));
+    bmp.Canvas.Line(MX(24.573), MY(9.306), MX(20.924 + 0.45), MY(9.306));
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.Pen.Width := 1;
+    bmp.Canvas.Polygon([Point(MX(20.924), MY(9.306)),
+                        Point(MX(20.924 + 0.45), MY(9.306 - 0.15)),
+                        Point(MX(20.924 + 0.45), MY(9.306 + 0.15))]);
+
+    // Beschriftungen
+    Txt('MEMORY', 4.887, 0.441, 14, cTitle);
+    Txt('CONTROL UNIT', 13.88, 0.441, 14, cTitle);
+    Txt('ARITHMETIC LOGIC UNIT', 22.687, 0.441, 14, cTitle);
+    Txt('Address Bus', 5.158, 1.8565, 26, clWhite);
+    Txt('Data Bus', 5.158, 19.9995, 26, clWhite);
+    Txt('RAM', 1.28, 3.824, 12, clWhite);
+    if showCU then Txt('Prg. Counter', 18.427, 8.41, 12, clWhite);
+    if showCU then Txt2('Instruction', 'Register', 14.012, 8.6475, 12, clWhite);
+    if showCU then Txt2('Micro', 'Code', 17.783, 13.6915, 12, clWhite);
+    Txt('Accumulator', 24.747, 7.817, 12, clWhite);
+    Txt('= 0 ?', 22.717, 8.35, 12, clWhite);
+
+    im_stop.Picture.Assign(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure Tfrm_gmain.RenderBackgroundModern;
 // Zeichnet den Hintergrund im Design "Modern hell": heller Verlauf, drei
 // Karten (Memory / Control Unit / ALU), Busse und Pfeile mit Farbverlauf,
 // Bausteine als helle Karten - alles geglaettet ueber GDI+.
@@ -2271,9 +2641,198 @@ begin
   end;
 end;
 
-// Schriften, Regler und einmalige Einstellungen des modernen Designs.
-// Die Farben setzt ApplyColors (hell oder dunkel).
+// Einmalig beim Start: Originalaussehen merken, Gruppentitel und Regler
+// anlegen und die Verbesserungen an den Tabellen setzen. Diese gelten in
+// allen Designs (klassisch, hell, dunkel). Das Aussehen setzt ApplyColors.
 procedure Tfrm_gmain.ApplyTheme;
+
+  function MakeGroupTitle(gb: TGroupBox): TPanel;
+  begin
+    Result := TPanel.Create(Self);
+    Result.Parent := gb.Parent;
+    Result.BevelOuter := bvNone;
+    Result.Caption := ' ' + gb.Caption + ' ';
+    Result.Alignment := taLeftJustify;
+    Result.Font.Name := 'Segoe UI Semibold';
+    Result.Font.Height := -14;
+    Result.Font.Quality := fqCleartype;
+    Result.SetBounds(gb.Left + 6, gb.Top - 1, 8 * Length(gb.Caption) + 8, 18);
+    Result.Visible := False;
+    Result.BringToFront;
+  end;
+
+  // Klassische Ueberschrift: Originalschrift, deckend auf der Rahmenlinie
+  function MakeClassicTitle(gb: TGroupBox): TPanel;
+  var
+    tw, th: integer;
+  begin
+    Result := TPanel.Create(Self);
+    Result.Parent := gb.Parent;
+    Result.BevelOuter := bvNone;
+    Result.ParentBackground := False;
+    Result.Caption := gb.Caption;
+    Result.Alignment := taCenter;
+    Result.Font.Assign(gb.Font);
+    // auf dem Feld selbst messen (gleiche Skalierung wie beim Zeichnen)
+    Result.HandleNeeded;
+    Result.Canvas.Font := Result.Font;
+    tw := Result.Canvas.TextWidth(gb.Caption);
+    th := Result.Canvas.TextHeight(gb.Caption);
+    Result.SetBounds(gb.Left + 8, gb.Top + 1, tw + 4, th);
+    Result.Visible := False;
+    Result.BringToFront;
+  end;
+
+begin
+  SaveLook;                      // Originalwerte fuer das klassische Design
+  FTextCtrls := TList.Create;
+
+  // Ueberschriften der Gruppenrahmen im modernen Design
+  FGbMacroLbl := MakeGroupTitle(gb_macrocode);
+  FGbMicroLbl := MakeGroupTitle(gb_microcode);
+  FGbMacroLblC := MakeClassicTitle(gb_macrocode);
+  FGbMicroLblC := MakeClassicTitle(gb_microcode);
+
+  // keine Mehrfachauswahl per Maus ziehen, kein Editieren direkt in der Tabelle
+  sg_RAM.Options := sg_RAM.Options - [goRangeSelect, goEditing, goDrawFocusSelected];
+  // Eingabefenster erst beim Loslassen der Maus oeffnen, sonst bleibt die Tabelle
+  // im 'Maus gedrueckt'-Zustand und waehlt beim Bewegen weiter Zellen aus
+  sg_RAM.OnMouseDown := nil;
+  sg_RAM.OnMouseUp := @sg_RAMMouseDown;
+  sg_RAM.OnSelection := @GridSelectionRepaint;
+  sg_RAM.OnTopLeftChanged := @GridTopLeftRepaint;
+  // Mausrad im Mikroprogramm-Speicher wie im RAM: Ansicht scrollen statt Zeile wechseln
+  sg_MPM.OnMouseWheelDown := @sg_RAMMouseWheelDown;
+  sg_MPM.OnMouseWheelUp := @sg_RAMMouseWheelUp;
+  sg_RAM.OnMouseWheel := @GridMouseWheelSlow;
+  sg_MPM.OnMouseWheel := @GridMouseWheelSlow;
+
+  // Geschwindigkeit: im modernen Design Schieberegler statt alter Bildlaufleiste
+  FSpeedBar := TTrackBar.Create(Self);
+  FSpeedBar.Parent := sb_speed.Parent;
+  FSpeedBar.SetBounds(sb_speed.Left, sb_speed.Top, sb_speed.Width, sb_speed.Height);
+  FSpeedBar.Min := sb_speed.Min;
+  FSpeedBar.Max := sb_speed.Max;
+  FSpeedBar.Position := sb_speed.Position;
+  FSpeedBar.Frequency := 1;
+  FSpeedBar.TickStyle := tsAuto;
+  FSpeedBar.Hint := 'Geschwindigkeit';
+  FSpeedBar.ShowHint := True;
+  FSpeedBar.OnChange := @SpeedBarChange;
+  FSpeedBar.Visible := False;
+
+  ApplyColors;
+end;
+
+// Originalaussehen aller Elemente merken (Stand aus dem Formular = klassisch)
+procedure Tfrm_gmain.SaveLook;
+
+  procedure Add(c: TControl);
+  var
+    n: integer;
+  begin
+    n := Length(FLook);
+    SetLength(FLook, n + 1);
+    FLook[n].Ctrl := c;
+    FLook[n].ParentColor := TControlHack(c).ParentColor;
+    FLook[n].ParentFont := TControlHack(c).ParentFont;
+    FLook[n].Color := TControlHack(c).Color;
+    FLook[n].FontColor := TControlHack(c).Font.Color;
+    FLook[n].FontName := TControlHack(c).Font.Name;
+    FLook[n].FontQuality := TControlHack(c).Font.Quality;
+    FLook[n].BrushColor := clNone;
+    FLook[n].PenColor := clNone;
+    if c is TShape then
+    begin
+      FLook[n].BrushColor := TShape(c).Brush.Color;
+      FLook[n].PenColor := TShape(c).Pen.Color;
+    end;
+  end;
+
+  procedure Walk(p: TWinControl);
+  var
+    k: integer;
+  begin
+    for k := 0 to p.ControlCount - 1 do
+    begin
+      Add(p.Controls[k]);
+      if p.Controls[k] is TWinControl then
+        Walk(TWinControl(p.Controls[k]));
+    end;
+  end;
+
+  procedure SaveGrid(i: integer; g: TStringGrid);
+  begin
+    FGridLook[i].Grid := g;
+    FGridLook[i].Flat := g.Flat;
+    FGridLook[i].FocusRect := g.FocusRectVisible;
+    FGridLook[i].TitleStyle := g.TitleStyle;
+    FGridLook[i].TitleFontName := g.TitleFont.Name;
+    FGridLook[i].TitleFontColor := g.TitleFont.Color;
+    FGridLook[i].FixedColor := g.FixedColor;
+    FGridLook[i].LineColor := g.GridLineColor;
+  end;
+
+begin
+  SetLength(FLook, 0);
+  Add(Self);
+  Walk(Self);
+  SaveGrid(0, sg_RAM);
+  SaveGrid(1, sg_DRAM);
+  SaveGrid(2, sg_MPM);
+  FOrigBar := Panel1.BevelOuter;
+  FOrigHide := pn_hide_ctrl.BevelOuter;
+  FOrigMacroCap := gb_macrocode.Caption;
+  FOrigMicroCap := gb_microcode.Caption;
+  FOrigBtn2Hint := BitBtn2.Hint;
+  FOrigBtn2ShowHint := BitBtn2.ShowHint;
+end;
+
+// Gemerktes Originalaussehen wiederherstellen (Eltern vor Kindern)
+procedure Tfrm_gmain.RestoreLook;
+var
+  i: integer;
+  c: TControlHack;
+  g: TStringGrid;
+begin
+  for i := 0 to High(FLook) do
+  begin
+    c := TControlHack(FLook[i].Ctrl);
+    if FLook[i].ParentFont then
+      c.ParentFont := True
+    else
+    begin
+      c.Font.Name := FLook[i].FontName;
+      c.Font.Color := FLook[i].FontColor;
+      c.Font.Quality := FLook[i].FontQuality;
+    end;
+    if FLook[i].ParentColor then
+      c.ParentColor := True
+    else
+      c.Color := FLook[i].Color;
+    // "= 0 ?"-Lampe und Makro-Anzeige wechseln ihre Farbe im Betrieb: nicht anfassen
+    if (FLook[i].Ctrl is TShape) and (FLook[i].Ctrl <> sh_iszero) and (FLook[i].Ctrl <> sh_makro) then
+    begin
+      TShape(FLook[i].Ctrl).Brush.Color := FLook[i].BrushColor;
+      TShape(FLook[i].Ctrl).Pen.Color := FLook[i].PenColor;
+    end;
+  end;
+  for i := 0 to 2 do
+  begin
+    g := FGridLook[i].Grid;
+    g.Flat := FGridLook[i].Flat;
+    g.FocusRectVisible := FGridLook[i].FocusRect;
+    g.TitleStyle := FGridLook[i].TitleStyle;
+    g.TitleFont.Name := FGridLook[i].TitleFontName;
+    g.TitleFont.Color := FGridLook[i].TitleFontColor;
+    g.FixedColor := FGridLook[i].FixedColor;
+    g.GridLineColor := FGridLook[i].LineColor;
+  end;
+end;
+
+// Schriften, Formen und Werkzeugleiste im modernen Design
+// (ausgehend vom Originalaussehen, die Farben setzt danach ApplyColors)
+procedure Tfrm_gmain.ApplyModernLook;
 
   procedure Walk(p: TWinControl);
   var
@@ -2303,22 +2862,6 @@ procedure Tfrm_gmain.ApplyTheme;
     end;
   end;
 
-  function MakeGroupTitle(gb: TGroupBox): TPanel;
-  begin
-    Result := TPanel.Create(Self);
-    Result.Parent := gb.Parent;
-    Result.BevelOuter := bvNone;
-    Result.Caption := ' ' + gb.Caption + ' ';
-    Result.Alignment := taLeftJustify;
-    Result.Font.Name := 'Segoe UI Semibold';
-    Result.Font.Height := -14;
-    Result.Font.Quality := fqCleartype;
-    Result.SetBounds(gb.Left + 6, gb.Top - 1, 8 * Length(gb.Caption) + 8, 18);
-    Result.Visible := gb.Visible;
-    Result.BringToFront;
-    gb.Caption := '';
-  end;
-
   procedure StyleGrid(g: TStringGrid);
   begin
     g.Flat := True;
@@ -2328,7 +2871,7 @@ procedure Tfrm_gmain.ApplyTheme;
   end;
 
 begin
-  FTextCtrls := TList.Create;
+  FTextCtrls.Clear;
   Font.Name := 'Consolas';
   Font.Color := clBlack;
   Walk(Self);
@@ -2339,8 +2882,12 @@ begin
   Panel1.BevelOuter := bvNone;
   gb_macrocode.Font.Name := 'Segoe UI Semibold';
   gb_microcode.Font.Name := 'Segoe UI Semibold';
-  FGbMacroLbl := MakeGroupTitle(gb_macrocode);
-  FGbMicroLbl := MakeGroupTitle(gb_microcode);
+  gb_macrocode.Caption := '';     // Titel stehen in eigenen Panels
+  gb_microcode.Caption := '';
+  FGbMacroLbl.Visible := gb_macrocode.Visible;
+  FGbMicroLbl.Visible := gb_microcode.Visible;
+  FGbMacroLblC.Visible := False;
+  FGbMicroLblC.Visible := False;
   // Ctrl-Button: Icon mittig, Kontrollkaestchen ausgeblendet (Zustand sieht man am Steuerwerk)
   CheckBox1.Visible := False;
   BitBtn2.Caption := '';
@@ -2356,42 +2903,16 @@ begin
   lb_DB.Font.Color := RGBToColor($06, $4E, $3B);
 
   StyleGrid(sg_RAM);
-  // keine Mehrfachauswahl per Maus ziehen, kein Editieren direkt in der Tabelle
-  sg_RAM.Options := sg_RAM.Options - [goRangeSelect, goEditing, goDrawFocusSelected];
-  // Eingabefenster erst beim Loslassen der Maus oeffnen, sonst bleibt die Tabelle
-  // im 'Maus gedrueckt'-Zustand und waehlt beim Bewegen weiter Zellen aus
-  sg_RAM.OnMouseDown := nil;
-  sg_RAM.OnMouseUp := @sg_RAMMouseDown;
-  sg_RAM.OnSelection := @GridSelectionRepaint;
-  sg_RAM.OnTopLeftChanged := @GridTopLeftRepaint;
   StyleGrid(sg_DRAM);
   StyleGrid(sg_MPM);
-  // Mausrad im Mikroprogramm-Speicher wie im RAM: Ansicht scrollen statt Zeile wechseln
-  sg_MPM.OnMouseWheelDown := @sg_RAMMouseWheelDown;
-  sg_MPM.OnMouseWheelUp := @sg_RAMMouseWheelUp;
-  sg_RAM.OnMouseWheel := @GridMouseWheelSlow;
-  sg_MPM.OnMouseWheel := @GridMouseWheelSlow;
 
-  // Geschwindigkeit: moderner Schieberegler statt alter Bildlaufleiste
-  FSpeedBar := TTrackBar.Create(Self);
-  FSpeedBar.Parent := sb_speed.Parent;
-  FSpeedBar.SetBounds(sb_speed.Left, sb_speed.Top, sb_speed.Width, sb_speed.Height);
-  FSpeedBar.Min := sb_speed.Min;
-  FSpeedBar.Max := sb_speed.Max;
+  // Geschwindigkeit: Schieberegler statt Bildlaufleiste
   FSpeedBar.Position := sb_speed.Position;
-  FSpeedBar.Frequency := 1;
-  FSpeedBar.TickStyle := tsAuto;
-  FSpeedBar.Hint := 'Geschwindigkeit';
-  FSpeedBar.ShowHint := True;
-  FSpeedBar.OnChange := @SpeedBarChange;
+  FSpeedBar.Visible := True;
   sb_speed.Visible := False;
-
-  // Hell/Dunkel wird in den Optionen oder mit F2 umgeschaltet (kein eigenes Icon mehr)
-
-  ApplyColors;
 end;
 
-// Alle Farben im hellen oder dunklen Design setzen
+// Gewaehltes Design anwenden: klassisch oder modern (hell / dunkel)
 procedure Tfrm_gmain.ApplyColors;
 var
   i: integer;
@@ -2417,47 +2938,89 @@ var
   end;
 
 begin
-  DarkModeOn := FDark;
-  cText := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
+  ClassicOn := FClassic;
+  DarkModeOn := FDark and not FClassic;
+  RestoreLook;
 
-  Color := TC(RGBToColor($EC, $F0, $F5), RGBToColor($0F, $17, $2A));
-  Font.Color := cText;
-  for i := 0 to FTextCtrls.Count - 1 do
-    TControlHack(TControl(FTextCtrls[i])).Font.Color := cText;
+  if FClassic then
+  begin
+    // Klassisch: alles wie im Original (Metall, Windows-Standard-Elemente)
+    Panel1.BevelOuter := FOrigBar;
+    pn_hide_ctrl.BevelOuter := FOrigHide;
+    gb_macrocode.Caption := FOrigMacroCap;
+    gb_microcode.Caption := FOrigMicroCap;
+    // Ueberschrift als eigenes Feld mit deckendem Hintergrund: bei aktiven
+    // Windows-Themes zeichnet LCL den Rahmentext durchsichtig, die Linie liefe durch
+    gb_macrocode.Caption := '';
+    gb_microcode.Caption := '';
+    FGbMacroLbl.Visible := False;
+    FGbMicroLbl.Visible := False;
+    FGbMacroLblC.Visible := gb_macrocode.Visible;
+    FGbMicroLblC.Visible := gb_microcode.Visible;
+    // Schrift wie der Gruppenrahmen im Original (das moderne Design aendert sie)
+    FGbMacroLblC.Font.Assign(gb_macrocode.Font);
+    FGbMicroLblC.Font.Assign(gb_microcode.Font);
+    FGbMacroLblC.Color := gb_macrocode.Color;
+    FGbMicroLblC.Color := gb_microcode.Color;
+    FGbMacroLblC.BringToFront;
+    FGbMicroLblC.BringToFront;
+    CheckBox1.Visible := True;
+    BitBtn2.Caption := '';       // Leertext wuerde das Bild verschieben
+    BitBtn2.Hint := FOrigBtn2Hint;
+    BitBtn2.ShowHint := FOrigBtn2ShowHint;
+    sb_speed.Visible := True;
+    FSpeedBar.Visible := False;
+    sg_RAM.Invalidate;
+    sg_DRAM.Invalidate;
+    sg_MPM.Invalidate;
+  end
+  else
+  begin
+    ApplyModernLook;
+    cText := TC(RGBToColor($1F, $29, $37), RGBToColor($E2, $E8, $F0));
 
-  // Werkzeugleiste
-  Panel1.Color := TC(clWhite, RGBToColor($17, $21, $33));
-  gb_macrocode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
-  gb_microcode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
-  FGbMacroLbl.Color := Panel1.Color;
-  FGbMicroLbl.Color := Panel1.Color;
-  FGbMacroLbl.Font.Color := gb_macrocode.Font.Color;
-  FGbMicroLbl.Font.Color := gb_microcode.Font.Color;  Shape1.Brush.Color := TC(RGBToColor($F1, $F5, $F9), RGBToColor($1E, $29, $3B));
-  Shape1.Pen.Color := TC(RGBToColor($E2, $E8, $F0), RGBToColor($33, $41, $55));
+    Color := TC(RGBToColor($EC, $F0, $F5), RGBToColor($0F, $17, $2A));
+    Font.Color := cText;
+    for i := 0 to FTextCtrls.Count - 1 do
+      TControlHack(TControl(FTextCtrls[i])).Font.Color := cText;
 
-  // Platzhalter fuer das ausgeblendete Steuerwerk
-  pn_hide_ctrl.Color := TC(clWhite, RGBToColor($17, $21, $33));
-  pn_hide_ctrl.Font.Color := TC(RGBToColor($CB, $D5, $E1), RGBToColor($33, $41, $55));
+    // Werkzeugleiste
+    Panel1.Color := TC(clWhite, RGBToColor($17, $21, $33));
+    gb_macrocode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
+    gb_microcode.Font.Color := TC(RGBToColor($47, $55, $69), RGBToColor($94, $A3, $B8));
+    FGbMacroLbl.Color := Panel1.Color;
+    FGbMicroLbl.Color := Panel1.Color;
+    FGbMacroLbl.Font.Color := gb_macrocode.Font.Color;
+    FGbMicroLbl.Font.Color := gb_microcode.Font.Color;
+    Shape1.Brush.Color := TC(RGBToColor($F1, $F5, $F9), RGBToColor($1E, $29, $3B));
+    Shape1.Pen.Color := TC(RGBToColor($E2, $E8, $F0), RGBToColor($33, $41, $55));
 
-  // Befehlsregister
-  lb_INS_OP.Font.Color := TC(RGBToColor($DC, $26, $26), RGBToColor($F8, $71, $71));
-  lb_INS_AD.Font.Color := TC(RGBToColor($25, $63, $EB), RGBToColor($60, $A5, $FA));
+    // Platzhalter fuer das ausgeblendete Steuerwerk
+    pn_hide_ctrl.Color := TC(clWhite, RGBToColor($17, $21, $33));
+    pn_hide_ctrl.Font.Color := TC(RGBToColor($CB, $D5, $E1), RGBToColor($33, $41, $55));
 
-  Grid(sg_RAM);
-  Grid(sg_DRAM);
-  Grid(sg_MPM);
-  EditBox(ed_AB);
-  EditBox(ed_DB);
-  EditBox(ed_Name);
-  EditBox(se_address);
+    // Befehlsregister
+    lb_INS_OP.Font.Color := TC(RGBToColor($DC, $26, $26), RGBToColor($F8, $71, $71));
+    lb_INS_AD.Font.Color := TC(RGBToColor($25, $63, $EB), RGBToColor($60, $A5, $FA));
 
-  // Ctrl-Icon: im dunklen Modus Variante mit heller Schrift
+    Grid(sg_RAM);
+    Grid(sg_DRAM);
+    Grid(sg_MPM);
+    EditBox(ed_AB);
+    EditBox(ed_DB);
+    EditBox(ed_Name);
+    EditBox(se_address);
+  end;
+
+  // Ctrl-Icon: klassisch weiter rechts (Platz fuer das Kontrollkaestchen),
+  // dunkel mit heller Schrift
   if FLayoutReady then
     for i := 0 to High(FLayout) do
       if (FLayout[i].Ctrl = BitBtn2) and (FLayout[i].Glyph <> nil) then
       begin
         resname := 'HD_BITBTN2';
-        if FDark then resname := resname + '_DARK';
+        if FClassic then resname := resname + '_CLASSIC'
+        else if FDark then resname := resname + '_DARK';
         png := TPortableNetworkGraphic.Create;
         try
           rs := TResourceStream.Create(HInstance, resname, PChar(10));
@@ -2476,27 +3039,43 @@ begin
       end;
 
   ThemeNative(Self);
+  // Theme-Wechsel kann Fenster neu erzeugen und dabei die Stapelfolge aendern:
+  // Abdeckung des Steuerwerks wieder ueber die Mikrocode-Tabelle legen
+  pn_hide_ctrl.BringToFront;
+  pb_stopp.BringToFront;
+  pn_splash.BringToFront;
   FBgW := 0;
   if FLayoutReady then ApplyScale else RenderBackground;
   Invalidate;
 end;
 
-procedure Tfrm_gmain.ThemeBtnClick(Sender: TObject);
+// Design umschalten und speichern (Optionen oder F2)
+procedure Tfrm_gmain.SetDesign(AClassic, ADark: boolean);
 var
   ini: TIniFile;
 begin
-  FDark := not FDark;
+  if (AClassic = FClassic) and (ADark = FDark) then exit;
+  FClassic := AClassic;
+  FDark := ADark;
   ApplyColors;
   try
     ForceDirectories(ExtractFilePath(ThemeIniName));
     ini := TIniFile.Create(ThemeIniName);
     try
       ini.WriteBool('Design', 'Dark', FDark);
+      ini.WriteBool('Design', 'Classic', FClassic);
     finally
       ini.Free;
     end;
   except
   end;
+end;
+
+// F2: hell/dunkel umschalten (nur im modernen Design)
+procedure Tfrm_gmain.ThemeBtnClick(Sender: TObject);
+begin
+  if FClassic then exit;
+  SetDesign(False, not FDark);
 end;
 
 procedure Tfrm_gmain.SpeedBarChange(Sender: TObject);
@@ -2967,18 +3546,20 @@ procedure Tfrm_gmain.bb_OptionsClick(Sender: TObject);
 var resultat : integer;
     old_bonsai_mode : boolean;
 begin
+if frm_options.Visible then exit;   // schon offen (z. B. Doppelklick)
 old_bonsai_mode:=bonsai_mode;
 if bonsai_mode=true
    then frm_options.InstSet:=1
    else frm_options.InstSet:=0;
 frm_options.ScrollPercent := ScrollPercent;
 frm_options.DarkMode := FDark;
+frm_options.Classic := FClassic;
 ThemeDialog(frm_options);
 resultat:=frm_options.ShowModal;
 if resultat=mrOK then
    begin
-     // Design (hell/dunkel) wie mit F2 umschalten und speichern
-     if frm_options.DarkMode <> FDark then ThemeBtnClick(Sender);
+     // Design (klassisch / hell / dunkel) umschalten und speichern
+     SetDesign(frm_options.Classic, frm_options.DarkMode);
      if frm_options.ScrollPercent <> ScrollPercent then
        begin
        ScrollPercent := frm_options.ScrollPercent;
@@ -3043,7 +3624,11 @@ begin
   pn_hide_ctrl.Visible:=not(checkbox1.checked); FBgW := 0; RenderBackground;
   //pb_microstep.enabled:=checkbox1.checked;
   gb_microcode.Visible:=checkbox1.checked;
-  if FGbMicroLbl <> nil then FGbMicroLbl.Visible:=checkbox1.checked;
+  if FGbMicroLbl <> nil then FGbMicroLbl.Visible:=checkbox1.checked and not FClassic;
+  if FGbMicroLblC <> nil then FGbMicroLblC.Visible:=checkbox1.checked and FClassic;
+  // Rahmen wird beim ersten Einblenden erzeugt und liegt dann oben: Titel wieder darueber
+  if FGbMicroLbl <> nil then FGbMicroLbl.BringToFront;
+  if FGbMicroLblC <> nil then FGbMicroLblC.BringToFront;
   
 end;
 
@@ -3273,6 +3858,19 @@ var s : string;
     cv : TCanvas;
 begin
   cv := sg_DRAM.Canvas;
+  if ClassicOn then
+    begin
+    // klassisch: aktuelle Zeile himmelblau, Kommentarspalten silbern
+    if ACol > 2 then cv.Brush.Color := clSilver
+    else if ARow = sg_DRAM.Row then cv.Brush.Color := clSkyBlue
+    else exit;
+    cv.Brush.Style := bsSolid;
+    cv.Font.Color := sg_DRAM.Font.Color;
+    cv.FillRect(aRect);
+    s := sg_DRAM.Cells[ACol,ARow];
+    cv.TextRect(ARect, ARect.Left+4, (ARect.Top+ARect.Bottom-cv.TextHeight('Ag')) div 2, s);
+    exit;
+    end;
   if ARow = sg_DRAM.Row then
     begin
     cv.Brush.Color := TC(RGBToColor($DB, $EA, $FE), RGBToColor($1E, $40, $6E));

@@ -5,7 +5,8 @@ unit guido_options;
 // Optionsdialog, komplett selbst gezeichnet (GDI+ fuer geglaettete Formen),
 // damit er zum Stil der App passt statt nach Windows-Standard auszusehen:
 // Auswahlkarten (Befehlssatz), Schieberegler (Mausrad), Umschalter (Design),
-// abgerundete Buttons. Hell/Dunkel wird im Dialog sofort als Vorschau gezeigt.
+// abgerundete Buttons. Das gewaehlte Design (klassisch / hell / dunkel) wird
+// im Dialog sofort als Vorschau gezeigt.
 
 interface
 
@@ -14,7 +15,7 @@ uses
   LCLType, Math;
 
 type
-  TOptHit = (ohNone, ohJohnny, ohBonsai, ohSlider, ohLight, ohDark, ohOK, ohCancel);
+  TOptHit = (ohNone, ohJohnny, ohBonsai, ohSlider, ohClassic, ohLight, ohDark, ohOK, ohCancel);
 
   TOptPal = record
     Bg, Card, CardHover, Border, Text, Muted, Accent, AccentHover, AccentText,
@@ -30,6 +31,7 @@ type
     FPos: integer;              // Schieberegler: 2..30 = 0.2x..3.0x
     FInst, FInstOrig: integer;  // 0 = Johnny, 1 = Bonsai
     FDarkSel: boolean;
+    FClassicSel: boolean;       // klassisches Design (Metall-Look)
     FHover, FPress: TOptHit;
     FDrag: boolean;
     FBuf: TBitmap;
@@ -39,6 +41,7 @@ type
     FTrackX1, FTrackX2, FTrackY: integer;
     FPal: TOptPal;
     function S(v: Double): integer;
+    function UIFont: string;
     procedure Layout;
     procedure SetPalette;
     procedure UpdateTitleBar;
@@ -61,6 +64,8 @@ type
     procedure SetInstSet(v: integer);
     function GetDarkMode: boolean;
     procedure SetDarkMode(v: boolean);
+    function GetClassic: boolean;
+    procedure SetClassic(v: boolean);
   protected
     procedure EraseBackground(DC: HDC); override;
   public
@@ -71,6 +76,8 @@ type
     property InstSet: integer read GetInstSet write SetInstSet;
     // Design: False = hell, True = dunkel
     property DarkMode: boolean read GetDarkMode write SetDarkMode;
+    // Design: True = klassisch (DarkMode bleibt fuer die Rueckkehr gemerkt)
+    property Classic: boolean read GetClassic write SetClassic;
   end;
 
 var
@@ -110,6 +117,9 @@ begin
             (Cardinal(Green(c)) shl 8) or Cardinal(Blue(c));
 end;
 
+var
+  OptSquare: boolean = False;   // klassisches Design: eckige Formen
+
 // Abgerundetes Rechteck fuellen und/oder umranden (fill/border 0 = weglassen)
 procedure DrawRR(g: Pointer; const rc: TRect; r: Single; fill, border: Cardinal; bw: Single);
 var
@@ -121,6 +131,7 @@ begin
   begin
     x := x + bw / 2; y := y + bw / 2; w := w - bw; h := h - bw;
   end;
+  if OptSquare then r := 0;
   if r * 2 > h then r := h / 2;
   if r * 2 > w then r := w / 2;
   if r < 0.5 then r := 0.5;
@@ -171,6 +182,11 @@ begin
   Result := Round(v * FK);
 end;
 
+function Tfrm_options.UIFont: string;
+begin
+  if FClassicSel then Result := 'Tahoma' else Result := 'Segoe UI';
+end;
+
 procedure Tfrm_options.FormCreate(Sender: TObject);
 begin
   FK := Screen.PixelsPerInch / 96;
@@ -213,9 +229,11 @@ begin
   FTrackX2 := S(526);
   FTrackY := S(216);
   FR[ohSlider] := Rect(S(20), S(200), S(540), S(232));
-  FSeg := Rect(S(24), S(304), S(304), S(346));
-  FR[ohLight] := Rect(FSeg.Left + S(4), FSeg.Top + S(4), (FSeg.Left + FSeg.Right) div 2, FSeg.Bottom - S(4));
-  FR[ohDark] := Rect((FSeg.Left + FSeg.Right) div 2, FSeg.Top + S(4), FSeg.Right - S(4), FSeg.Bottom - S(4));
+  // Design: drei gleich breite Segmente
+  FSeg := Rect(S(24), S(304), S(388), S(346));
+  FR[ohClassic] := Rect(FSeg.Left + S(4), FSeg.Top + S(4), FSeg.Left + S(124), FSeg.Bottom - S(4));
+  FR[ohLight] := Rect(FSeg.Left + S(124), FSeg.Top + S(4), FSeg.Left + S(244), FSeg.Bottom - S(4));
+  FR[ohDark] := Rect(FSeg.Left + S(244), FSeg.Top + S(4), FSeg.Right - S(4), FSeg.Bottom - S(4));
   FSep := Rect(0, S(370), S(560), S(370) + Max(1, S(1)));
   FR[ohCancel] := Rect(S(316), S(384), S(420), S(418));
   FR[ohOK] := Rect(S(432), S(384), S(536), S(418));
@@ -224,7 +242,23 @@ end;
 procedure Tfrm_options.SetPalette;
 begin
   with FPal do
-    if FDarkSel then
+    if FClassicSel then
+    begin
+      // klassisch: Windows-2000-Grau, Navy als Akzent
+      Bg := RGBToColor($D4, $D0, $C8);
+      Card := RGBToColor($EC, $E9, $E2);
+      CardHover := RGBToColor($F6, $F4, $F0);
+      Border := RGBToColor($80, $80, $80);
+      Text := RGBToColor($00, $00, $00);
+      Muted := RGBToColor($40, $40, $40);
+      Accent := RGBToColor($0A, $24, $6A);
+      AccentHover := RGBToColor($3A, $6E, $A5);
+      AccentText := RGBToColor($FF, $FF, $FF);
+      Tint := RGBToColor($C8, $D2, $E6);
+      Warn := RGBToColor($A0, $00, $00);
+      Track := RGBToColor($A0, $A0, $A0);
+    end
+    else if FDarkSel then
     begin
       Bg := RGBToColor($17, $21, $33);
       Card := RGBToColor($1E, $29, $3B);
@@ -262,7 +296,7 @@ var
   v: LongBool;
 begin
   if not HandleAllocated then exit;
-  v := FDarkSel;
+  v := FDarkSel and not FClassicSel;
   try
     OptDwmSetWindowAttribute(Handle, 20, @v, SizeOf(v));
   except
@@ -318,8 +352,15 @@ begin
   case h of
     ohJohnny: FInst := 0;
     ohBonsai: FInst := 1;
+    ohClassic:
+      begin
+        FClassicSel := True;      // hell/dunkel bleibt fuer spaeter gemerkt
+        SetPalette;
+        UpdateTitleBar;
+      end;
     ohLight, ohDark:
       begin
+        FClassicSel := False;
         FDarkSel := h = ohDark;
         SetPalette;
         UpdateTitleBar;
@@ -413,6 +454,7 @@ var
   hot: boolean;
   rc: TRect;
   cap: string;
+  hs, SelDesign: TOptHit;
 
   procedure Card(h: TOptHit; sel: boolean);
   var
@@ -438,9 +480,9 @@ var
   end;
 
   procedure Txt(xx, yy: integer; const t: string; size: integer; col: TColor;
-    st: TFontStyles; const fnt: string = 'Segoe UI');
+    st: TFontStyles; const fnt: string = '');
   begin
-    c.Font.Name := fnt;
+    if fnt = '' then c.Font.Name := UIFont else c.Font.Name := fnt;
     c.Font.Height := -size;
     c.Font.Style := st;
     c.Font.Color := col;
@@ -448,17 +490,17 @@ var
     c.TextOut(xx, yy, t);
   end;
 
-  function TW(const t: string; size: integer; st: TFontStyles; const fnt: string = 'Segoe UI'): integer;
+  function TW(const t: string; size: integer; st: TFontStyles; const fnt: string = ''): integer;
   begin
-    c.Font.Name := fnt;
+    if fnt = '' then c.Font.Name := UIFont else c.Font.Name := fnt;
     c.Font.Height := -size;
     c.Font.Style := st;
     Result := c.TextWidth(t);
   end;
 
-  function TH(size: integer; const fnt: string = 'Segoe UI'): integer;
+  function TH(size: integer; const fnt: string = ''): integer;
   begin
-    c.Font.Name := fnt;
+    if fnt = '' then c.Font.Name := UIFont else c.Font.Name := fnt;
     c.Font.Height := -size;
     Result := c.TextHeight('Xg');
   end;
@@ -491,6 +533,10 @@ var
 begin
   if (FBuf.Width <> ClientWidth) or (FBuf.Height <> ClientHeight) then
     FBuf.SetSize(ClientWidth, ClientHeight);
+  OptSquare := FClassicSel;
+  if FClassicSel then SelDesign := ohClassic
+  else if FDarkSel then SelDesign := ohDark
+  else SelDesign := ohLight;
   c := FBuf.Canvas;
   c.Brush.Style := bsSolid;
   c.Brush.Color := FPal.Bg;
@@ -528,18 +574,13 @@ begin
       DrawRR(g, Rect(ThumbX - S(6), FTrackY - S(12), ThumbX + S(6), FTrackY + S(12)), S(2), ARGB(FPal.Accent), 0, 0);
     DrawRR(g, Rect(ThumbX - Max(1, S(1)), FTrackY - S(6), ThumbX + Max(1, S(1)), FTrackY + S(6)), 0, ARGB(FPal.Card), 0, 0);
 
-    // Design: Umschalter mit zwei Segmenten
+    // Design: Umschalter mit drei Segmenten (gewaehltes in Akzentfarbe)
     DrawRR(g, FSeg, S(3), ARGB(FPal.Card), ARGB(FPal.Border), Max(1, S(1)));
-    if FDarkSel then
-    begin
-      DrawRR(g, FR[ohDark], S(2), ARGB(FPal.Accent), 0, 0);
-      if FHover = ohLight then DrawRR(g, FR[ohLight], S(2), ARGB(FPal.CardHover), 0, 0);
-    end
-    else
-    begin
-      DrawRR(g, FR[ohLight], S(2), ARGB(FPal.Accent), 0, 0);
-      if FHover = ohDark then DrawRR(g, FR[ohDark], S(2), ARGB(FPal.CardHover), 0, 0);
-    end;
+    for hs := ohClassic to ohDark do
+      if hs = SelDesign then
+        DrawRR(g, FR[hs], S(2), ARGB(FPal.Accent), 0, 0)
+      else if FHover = hs then
+        DrawRR(g, FR[hs], S(2), ARGB(FPal.CardHover), 0, 0);
 
     // Trennlinie und Buttons
     DrawRR(g, FSep, 0, ARGB(FPal.Border), 0, 0);
@@ -583,9 +624,12 @@ begin
   Txt(x - tx div 2, S(238), '1.0x', S(12), FPal.Muted, []);
 
   Txt(S(24), S(276), 'APPEARANCE', S(12), FPal.Muted, [fsBold]);
-  SegText(ohLight, #$E2#$98#$80, 'Light', not FDarkSel);
-  SegText(ohDark, #$E2#$98#$BE, 'Dark', FDarkSel);
-  Txt(FSeg.Right + S(16), (FSeg.Top + FSeg.Bottom - TH(S(12))) div 2, 'or press F2 in the main window',
+  SegText(ohClassic, #$E2#$96#$A3, 'Classic', SelDesign = ohClassic);
+  SegText(ohLight, #$E2#$98#$80, 'Light', SelDesign = ohLight);
+  SegText(ohDark, #$E2#$98#$BE, 'Dark', SelDesign = ohDark);
+  Txt(FSeg.Right + S(16), (FSeg.Top + FSeg.Bottom) div 2 - TH(S(12)), 'F2 in the main window',
+    S(12), FPal.Muted, []);
+  Txt(FSeg.Right + S(16), (FSeg.Top + FSeg.Bottom) div 2, 'toggles Light / Dark',
     S(12), FPal.Muted, []);
 
   TxtC(FR[ohCancel], 'Cancel', S(14), FPal.Text, []);
@@ -627,6 +671,18 @@ end;
 procedure Tfrm_options.SetDarkMode(v: boolean);
 begin
   FDarkSel := v;
+  SetPalette;
+  Invalidate;
+end;
+
+function Tfrm_options.GetClassic: boolean;
+begin
+  Result := FClassicSel;
+end;
+
+procedure Tfrm_options.SetClassic(v: boolean);
+begin
+  FClassicSel := v;
   SetPalette;
   Invalidate;
 end;
