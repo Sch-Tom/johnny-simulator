@@ -8,3 +8,5 @@ backup/
 *.compiled
 *.res
 *.lps
+*.obj
+*.a
