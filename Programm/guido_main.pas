@@ -423,7 +423,7 @@ procedure ThemeDialog(F: TCustomForm);
 implementation
 
 uses
-  IntfGraphics, FPImage, GraphType, IniFiles, guido_msg;
+  IntfGraphics, FPImage, GraphType, IniFiles, guido_msg, LCLType;
 
 type
   TControlHack = class(TControl);
@@ -432,6 +432,7 @@ type
   TGPPointF = record
     X, Y: Single;
   end;
+  TPtArr = array of TGPPointF;
   TGdiplusStartupInput = record
     GdiplusVersion: Cardinal;
     DebugEventCallback: Pointer;
@@ -2028,6 +2029,566 @@ begin
   RenderBackground;
 end;
 
+// ---- Pfeile im modernen Design: einheitliche, abgerundete Formen ----
+// Gemeinsame Geometrie fuer den Hintergrund (RenderBackgroundModern) und die
+// Pfad-Animation (AnimatePath). Lage in cm aus Graphiken/Hintergrund.odg,
+// Breiten gleichmaessig skaliert (alle Pfeile gleich breit), Spitzen enden
+// mit gleichem Abstand vor dem Ziel.
+const
+  AG_K  = 1123.0 / 29.7;   // Pixel pro cm im Originalbild
+  AG_S  = 0.75;            // Schaftbreite (cm)
+  AG_HW = 1.45;            // Breite der Spitze (cm)
+  AG_HL = 0.62;            // Laenge der Spitze (cm)
+  AG_G  = 0.12;            // Abstand der Spitze zum Ziel (cm)
+  AG_OV = 0.06;            // Ansatz reicht so weit unter die Quelle (nur Hintergrund)
+  AG_RC = 0.10;            // Eckenradius (cm)
+  AG_RT = 0.05;            // Radius an der Spitze (cm)
+
+  AR_DB_RAM  = 0;   // Data Bus -> RAM
+  AR_RAM_DB  = 1;   // RAM -> Data Bus
+  AR_AB_RAM  = 2;   // Address Bus -> RAM
+  AR_INS_AB  = 3;   // Instruction Register -> Address Bus
+  AR_PC_AB   = 4;   // Program Counter -> Address Bus
+  AR_INS_PC  = 5;   // Instruction Register -> Program Counter
+  AR_INS_MC  = 6;   // Instruction Register -> Micro Code
+  AR_ACC_DB  = 7;   // Akku -> Data Bus
+  AR_DB_INS  = 8;   // Data Bus -> Instruction Register (hoch, dann rechts)
+  AR_DB_ACC  = 9;   // Data Bus -> Akku (hoch, dann rechts)
+  AR_IN_AB   = 10;  // Eingabefeld -> Address Bus
+  AR_IN_DB   = 11;  // Eingabefeld -> Data Bus
+  AR_ZERO    = 12;  // "= 0 ?" -> Steuerwerk
+  AR_ZERO_S  = 13;  // dasselbe, endet vor der abgedeckten Steuerwerk-Karte
+
+type
+  TArrowGeo = record
+    Pts: TPtArr;              // Umriss mit abgerundeten Ecken (Pixel)
+    GA, GB: TGPPointF;        // Farbverlauf von GA (Quelle) nach GB (Spitze)
+    Kind: integer;            // 0 = gerade, 1 = erst hoch, dann nach rechts
+    Dir: integer;             // gerade: 0 hoch, 1 runter, 2 rechts, 3 links
+    Y0, X0, XR, YB, Arc: double;   // Werte fuer die Pfad-Animation
+  end;
+
+function AGPt(x, y: double): TGPPointF;
+begin
+  Result.X := x;
+  Result.Y := y;
+end;
+
+// Vieleck mit abgerundeten Ecken (Radius je Ecke in Pixeln, 0 = spitz)
+function RoundPoly(const P: array of TGPPointF; const R: array of double): TPtArr;
+const
+  NSEG = 8;
+var
+  i, k, n, m, ip, inx: integer;
+  vx, vy, ax, ay, bx, by, lp, ln, t, tt, u: double;
+begin
+  n := Length(P);
+  SetLength(Result, n * (NSEG + 1));
+  m := 0;
+  for i := 0 to n - 1 do
+  begin
+    ip := (i + n - 1) mod n;
+    inx := (i + 1) mod n;
+    vx := P[i].X;
+    vy := P[i].Y;
+    lp := Hypot(P[ip].X - vx, P[ip].Y - vy);
+    ln := Hypot(P[inx].X - vx, P[inx].Y - vy);
+    t := R[i];
+    if t > lp * 0.5 then t := lp * 0.5;
+    if t > ln * 0.5 then t := ln * 0.5;
+    if (t < 0.3) or (lp < 1e-6) or (ln < 1e-6) then
+    begin
+      Result[m] := P[i];
+      inc(m);
+      continue;
+    end;
+    ax := vx + (P[ip].X - vx) * t / lp;
+    ay := vy + (P[ip].Y - vy) * t / lp;
+    bx := vx + (P[inx].X - vx) * t / ln;
+    by := vy + (P[inx].Y - vy) * t / ln;
+    for k := 0 to NSEG do
+    begin
+      tt := k / NSEG;
+      u := 1 - tt;
+      Result[m].X := u * u * ax + 2 * u * tt * vx + tt * tt * bx;
+      Result[m].Y := u * u * ay + 2 * u * tt * vy + tt * tt * by;
+      inc(m);
+    end;
+  end;
+  SetLength(Result, m);
+end;
+
+// Form eines Pfeils (sx, sy: Skalierung wie in RenderBackgroundModern;
+// ov = Ansatz unter die Quelle verlaengern, nur fuer den Hintergrund)
+function ArrowGeo(id: integer; sx, sy: double; ov: boolean): TArrowGeo;
+var
+  u, o, gp, sh, hw, hl, rc, rt: double;
+  geo: TArrowGeo;
+
+  function X(cm: double): double;
+  begin
+    Result := cm * AG_K * sx;
+  end;
+
+  function Y(cm: double): double;
+  begin
+    Result := cm * AG_K * sy;
+  end;
+
+  // gerader Pfeil von (xs, ys) zur Spitze (xt, yt), alles in Pixeln
+  procedure Straight(xs, ys, xt, yt, ash, ahw, ahl, rs: double);
+  var
+    dx, dy, l, nx, ny, bx, by, h, w: double;
+  begin
+    dx := xt - xs;
+    dy := yt - ys;
+    l := Hypot(dx, dy);
+    if l < 1 then l := 1;
+    dx := dx / l;
+    dy := dy / l;
+    nx := -dy;
+    ny := dx;
+    if ahl > l * 0.85 then ahl := l * 0.85;
+    h := ash / 2;
+    w := ahw / 2;
+    bx := xt - dx * ahl;
+    by := yt - dy * ahl;
+    geo.Pts := RoundPoly(
+      [AGPt(xs + nx * h, ys + ny * h), AGPt(bx + nx * h, by + ny * h),
+       AGPt(bx + nx * w, by + ny * w), AGPt(xt, yt),
+       AGPt(bx - nx * w, by - ny * w), AGPt(bx - nx * h, by - ny * h),
+       AGPt(xs - nx * h, ys - ny * h)],
+      [rs, rc * 0.6, rc, rt, rc, rc * 0.6, rs]);
+    geo.GA := AGPt(xs, ys);
+    geo.GB := AGPt(xt, yt);
+  end;
+
+  // senkrechter Pfeil von der Kante ysrc zur Kante ytgt (cm)
+  procedure Vert(xc, ysrc, ytgt: double);
+  var
+    sg, ys: double;
+  begin
+    if ytgt < ysrc then sg := -1 else sg := 1;
+    ys := Y(ysrc);
+    Straight(X(xc), ys - sg * o, X(xc), Y(ytgt) - sg * gp, sh, hw, hl, 0);
+    geo.Kind := 0;
+    if sg < 0 then geo.Dir := 0 else geo.Dir := 1;
+    geo.Y0 := ys;
+  end;
+
+  // waagrechter Pfeil von der Kante xsrc zur Kante xtgt (cm)
+  procedure Horz(yc, xsrc, xtgt: double);
+  var
+    sg, xs: double;
+  begin
+    if xtgt < xsrc then sg := -1 else sg := 1;
+    xs := X(xsrc);
+    Straight(xs - sg * o, Y(yc), X(xtgt) - sg * gp, Y(yc), sh, hw, hl, 0);
+    geo.Kind := 0;
+    if sg < 0 then geo.Dir := 3 else geo.Dir := 2;
+    geo.X0 := xs;
+  end;
+
+  // vom Datenbus (Kante ysrc) senkrecht hoch, dann nach rechts zur Kante xtgt
+  procedure UpRight(xc, ysrc, yc, xtgt: double);
+  var
+    h, w, xcp, ys, ycp, xt, hl2: double;
+  begin
+    h := sh / 2;
+    w := hw / 2;
+    xcp := X(xc);
+    ys := Y(ysrc) + o;
+    ycp := Y(yc);
+    xt := X(xtgt) - gp;
+    hl2 := hl;
+    if hl2 > (xt - (xcp + h)) * 0.85 then hl2 := (xt - (xcp + h)) * 0.85;
+    geo.Pts := RoundPoly(
+      [AGPt(xcp - h, ys), AGPt(xcp - h, ycp - h), AGPt(xt - hl2, ycp - h),
+       AGPt(xt - hl2, ycp - w), AGPt(xt, ycp), AGPt(xt - hl2, ycp + w),
+       AGPt(xt - hl2, ycp + h), AGPt(xcp + h, ycp + h), AGPt(xcp + h, ys)],
+      [0, sh * 0.9, rc * 0.6, rc, rt, rc, rc * 0.6, rc, 0]);
+    geo.GA := AGPt(xcp, ys);
+    geo.GB := AGPt(xt, ycp);
+    geo.Kind := 1;
+    geo.Y0 := Y(ysrc);
+    geo.XR := xcp + h;
+    geo.YB := ycp + h;
+    geo.Arc := (Pi / 2) * h;
+  end;
+
+  // Eingabefeld -> Bus: Schaft so hoch wie der Bus, Spitze mit gleichem Winkel
+  procedure BusIn(xsrc, ytop, ybot, xtgt: double);
+  var
+    bh, w: double;
+  begin
+    bh := Y(ybot) - Y(ytop);
+    w := bh / 2 + (AG_HW - AG_S) / 2 * AG_K * u;
+    Straight(X(xsrc), (Y(ytop) + Y(ybot)) / 2, X(xtgt) - gp, (Y(ytop) + Y(ybot)) / 2,
+             bh, 2 * w, w * AG_HL / (AG_HW / 2), Max(1.5, 5 * u));
+    geo.Kind := 0;
+    geo.Dir := 2;
+    geo.X0 := X(xsrc);
+  end;
+
+begin
+  geo.Pts := nil;
+  geo.Kind := 0;
+  geo.Dir := 0;
+  geo.Y0 := 0; geo.X0 := 0; geo.XR := 0; geo.YB := 0; geo.Arc := 0;
+  geo.GA := AGPt(0, 0);
+  geo.GB := AGPt(0, 1);
+  u := Min(sx, Sqrt(sx * sy));
+  if ov then o := AG_OV * AG_K * u else o := 0;
+  gp := AG_G * AG_K * u;
+  sh := AG_S * AG_K * u;
+  hw := AG_HW * AG_K * u;
+  hl := AG_HL * AG_K * u;
+  rc := AG_RC * AG_K * u;
+  rt := AG_RT * AG_K * u;
+  case id of
+    AR_DB_RAM: Vert(4.974, 19.201, 16.405);
+    AR_RAM_DB: Vert(6.902, 16.405, 19.201);
+    AR_AB_RAM: Vert(5.752, 2.599, 3.469);
+    AR_INS_AB: Vert(14.913, 6.571, 2.599);
+    AR_PC_AB:  Vert(19.510, 6.571, 2.599);
+    AR_INS_PC: Horz(7.250, 15.643, 18.603);
+    AR_INS_MC: Vert(13.532, 7.937, 10.959);
+    AR_ACC_DB: Vert(26.212, 12.038, 19.201);
+    AR_DB_INS: UpRight(11.292, 19.201, 7.254, 12.935);
+    AR_DB_ACC: UpRight(23.115, 19.201, 11.100, 24.591);
+    AR_IN_AB:  BusIn(1.0, 1.0, 2.599, 4.349);
+    AR_IN_DB:  BusIn(1.001, 19.2, 20.799, 4.197);
+    AR_ZERO:
+      begin
+        // kleiner Pfeil vom Akku zum Steuerwerk (zeigt wie bisher ins Steuerwerk hinein)
+        Straight(X(24.591) + o, Y(9.306), X(20.924), Y(9.306),
+                 0.22 * AG_K * u, 0.62 * AG_K * u, 0.45 * AG_K * u, 0);
+        geo.Dir := 3;
+      end;
+    AR_ZERO_S:
+      begin
+        Straight(X(24.591) + o, Y(9.306), X(21.98), Y(9.306),
+                 0.22 * AG_K * u, 0.62 * AG_K * u, 0.45 * AG_K * u, 0);
+        geo.Dir := 3;
+      end;
+  end;
+  Result := geo;
+end;
+
+function OverlapR(const a, b: TRect): boolean;
+begin
+  Result := (a.Left < b.Right) and (b.Left < a.Right) and (a.Top < b.Bottom) and (b.Top < a.Bottom);
+end;
+
+// ---- Befehls-Buttons im Schaltbild: Pillen in Busfarbe (modernes Design) ----
+// Liegen als eigene Felder genau ueber den Original-Buttons. Ein Klick loest
+// den Original-Button aus (gleiche Tag-Nummer, gleiche Abfragen).
+type
+  TPillButton = class(TCustomControl)
+  private
+    FForm: Tfrm_gmain;
+    FOrig: TButton;
+    FHot, FDown: boolean;
+    FC0, FC1, FC2: Cardinal;       // normal, Maus darueber, gedrueckt (ARGB)
+  protected
+    procedure Paint; override;
+    procedure EraseBackground(DC: HDC); override;
+    procedure MouseEnter; override;
+    procedure MouseLeave; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  end;
+
+var
+  Pills: array of TPillButton;
+
+procedure TPillButton.EraseBackground(DC: HDC);
+begin
+  // alles zeichnet Paint (kein Flackern)
+end;
+
+procedure TPillButton.MouseEnter;
+begin
+  inherited MouseEnter;
+  FHot := true;
+  Invalidate;
+end;
+
+procedure TPillButton.MouseLeave;
+begin
+  inherited MouseLeave;
+  FHot := false;
+  Invalidate;
+end;
+
+procedure TPillButton.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+  if Button = mbLeft then
+  begin
+    FDown := true;
+    Invalidate;
+  end;
+end;
+
+procedure TPillButton.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  hit: boolean;
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+  if (Button = mbLeft) and FDown then
+  begin
+    FDown := false;
+    hit := (X >= 0) and (Y >= 0) and (X < Width) and (Y < Height);
+    Invalidate;
+    Update;
+    if hit and FOrig.Enabled and FOrig.Visible then
+      FOrig.Click;
+  end;
+end;
+
+procedure TPillButton.Paint;
+var
+  bmp: TBitmap;
+  f: Tfrm_gmain;
+  gr, p, br: Pointer;
+  col: Cardinal;
+  r, d, w, h: single;
+  s: string;
+  fh, tw, th: integer;
+  onPanel: boolean;
+begin
+  f := FForm;
+  if (Width < 2) or (Height < 2) then exit;
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(Width, Height);
+    // Hintergrund: Ausschnitt des Schaltbilds bzw. Abdeckung des Steuerwerks
+    onPanel := f.pn_hide_ctrl.Visible and OverlapR(BoundsRect, f.pn_hide_ctrl.BoundsRect);
+    bmp.Canvas.Brush.Style := bsSolid;
+    if onPanel then bmp.Canvas.Brush.Color := f.pn_hide_ctrl.Color
+    else bmp.Canvas.Brush.Color := f.Color;
+    bmp.Canvas.FillRect(0, 0, Width, Height);
+    if (not onPanel) and (f.im_stop.Picture.Graphic is TBitmap) then
+      bmp.Canvas.CopyRect(Rect(0, 0, Width, Height), f.im_stop.Picture.Bitmap.Canvas,
+        Rect(Left - f.im_stop.Left, Top - f.im_stop.Top,
+             Left - f.im_stop.Left + Width, Top - f.im_stop.Top + Height));
+
+    if not FOrig.Enabled then col := $FF94A3B8
+    else if FDown and FHot then col := FC2
+    else if FHot then col := FC1
+    else col := FC0;
+
+    // Rundung wie bei den Windows-Buttons (nicht staerker)
+    r := 4 * Screen.PixelsPerInch / 96;
+    w := Width;
+    h := Height;
+    if f.FGdipOK and (GdipCreateFromHDC(PtrUInt(bmp.Canvas.Handle), gr) = 0) then
+    begin
+      GdipSetSmoothingMode(gr, 4);
+      GdipSetPixelOffsetMode(gr, 2);
+      d := 2 * r;
+      if d > w then d := w;
+      if d > h then d := h;
+      GdipCreatePath(0, p);
+      GdipAddPathArc(p, 0, 0, d, d, 180, 90);
+      GdipAddPathArc(p, w - d, 0, d, d, 270, 90);
+      GdipAddPathArc(p, w - d, h - d, d, d, 0, 90);
+      GdipAddPathArc(p, 0, h - d, d, d, 90, 90);
+      GdipClosePathFigure(p);
+      GdipCreateSolidFill(col, br);
+      GdipFillPath(gr, br, p);
+      GdipDeleteBrush(br);
+      GdipDeletePath(p);
+      GdipDeleteGraphics(gr);
+    end
+    else
+    begin
+      bmp.Canvas.Brush.Color := RGBToColor((col shr 16) and $FF, (col shr 8) and $FF, col and $FF);
+      bmp.Canvas.Pen.Style := psClear;
+      bmp.Canvas.RoundRect(0, 0, Width + 1, Height + 1, Round(2 * r), Round(2 * r));
+    end;
+
+    // Beschriftung: Segoe UI, "->" als echter Pfeil
+    s := FOrig.Caption;
+    if Trim(s) = '' then s := #$E2#$86#$92
+    else s := StringReplace(s, '->', ' ' + #$E2#$86#$92 + ' ', [rfReplaceAll]);
+    bmp.Canvas.Brush.Style := bsClear;
+    bmp.Canvas.Font.Name := 'Segoe UI Semibold';
+    bmp.Canvas.Font.Style := [];
+    bmp.Canvas.Font.Quality := fqCleartype;
+    bmp.Canvas.Font.Color := clWhite;
+    fh := Abs(FOrig.Font.Height);
+    if fh < 8 then fh := Max(8, Round(h * 0.5));
+    fh := Min(fh, Max(6, Round(h * 0.62)));
+    repeat
+      bmp.Canvas.Font.Height := -fh;
+      tw := bmp.Canvas.TextWidth(s);
+      if (tw <= Width - 6) or (fh <= 6) then break;
+      // zu eng: erst die Leerzeichen um den Pfeil weglassen, dann kleiner
+      if Pos(' ', s) > 0 then
+        s := StringReplace(s, ' ', '', [rfReplaceAll])
+      else
+        dec(fh);
+    until false;
+    th := bmp.Canvas.TextHeight(s);
+    bmp.Canvas.TextOut((Width - tw) div 2, (Height - th) div 2, s);
+
+    Canvas.Draw(0, 0, bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+// Pillen anlegen (einmal, beim Start)
+procedure CreatePills(f: Tfrm_gmain);
+
+  procedure Add(b: TButton; kind: integer);
+  var
+    pl: TPillButton;
+  begin
+    pl := TPillButton.Create(f);
+    pl.FForm := f;
+    pl.FOrig := b;
+    pl.ControlStyle := pl.ControlStyle + [csOpaque] - [csSetCaption];
+    pl.Cursor := crHandPoint;
+    pl.TabStop := false;
+    case kind of
+      0: begin pl.FC0 := $FF059669; pl.FC1 := $FF047857; pl.FC2 := $FF065F46; end;   // gruen (Data Bus)
+      1: begin pl.FC0 := $FF2563EB; pl.FC1 := $FF1D4ED8; pl.FC2 := $FF1E40AF; end;   // blau (Address Bus)
+      2: begin pl.FC0 := $FFEA580C; pl.FC1 := $FFC2410C; pl.FC2 := $FF9A3412; end;   // orange (Micro Code)
+    else
+         begin pl.FC0 := $FFDC2626; pl.FC1 := $FFB91C1C; pl.FC2 := $FF991B1B; end;   // rot (stopp)
+    end;
+    pl.Visible := false;
+    pl.Parent := f;
+    SetLength(Pills, Length(Pills) + 1);
+    Pills[High(Pills)] := pl;
+  end;
+
+begin
+  if Length(Pills) > 0 then exit;
+  Add(f.pb_US_TAB, 1);  Add(f.pb_INS_TAB, 1);  Add(f.pb_PC_TAB, 1);
+  Add(f.pb_PC_FIN, 1);  Add(f.pb_PC_INC, 1);   Add(f.pb_PC_INZ, 1);
+  Add(f.pb_US_TDB, 0);  Add(f.pb_RAM_FDB, 0);  Add(f.pb_RAM_TDB, 0);
+  Add(f.pb_INS_FDB, 0); Add(f.pb_ACC_TDB, 0);  Add(f.pb_ACC_FDB, 0);
+  Add(f.pb_ACC_PLS, 0); Add(f.pb_ACC_MIN, 0);  Add(f.pb_ACC_RST, 0);
+  Add(f.pb_ACC_INC, 0); Add(f.pb_ACC_DEC, 0);
+  Add(f.pb_MPC_FIN, 2); Add(f.pb_MPC_RST, 2);
+  Add(f.pb_stopp, 3);
+end;
+
+// Button mittig auf die Achse seines Pfeils setzen (nur modernes Design).
+// ax = senkrechte Achse (x in cm), ay = waagrechte Achse (y in cm), -1 = keine
+procedure CenterOnArrow(f: Tfrm_gmain; b: TButton);
+var
+  ax, ay, sx, sy: double;
+  nl, nt, nw, mw: integer;
+begin
+  ax := -1; ay := -1;
+  if b = f.pb_RAM_FDB then ax := 4.974
+  else if b = f.pb_RAM_TDB then ax := 6.902
+  else if b = f.pb_INS_TAB then ax := 14.913
+  else if b = f.pb_PC_TAB then ax := 19.510
+  else if b = f.pb_MPC_FIN then ax := 13.532
+  else if b = f.pb_INS_FDB then ax := 11.292
+  else if (b = f.pb_ACC_FDB) or (b = f.pb_ACC_PLS) or (b = f.pb_ACC_MIN) then ax := 23.115
+  else if b = f.pb_ACC_TDB then ax := 26.212
+  else if b = f.pb_PC_FIN then ay := 7.250
+  // ohne Pfeil: mittig unter dem jeweiligen Baustein
+  else if (b = f.pb_ACC_RST) or (b = f.pb_ACC_INC) or (b = f.pb_ACC_DEC) then ax := 24.591 + 3.091 / 2
+  else if (b = f.pb_PC_INC) or (b = f.pb_PC_INZ) or (b = f.pb_MPC_RST) or (b = f.pb_stopp) then ax := 18.603 + 1.849 / 2;
+  if (ax < 0) and (ay < 0) then exit;
+  if (f.im_stop.Width < 10) or (f.im_stop.Height < 10) then exit;
+  sx := f.im_stop.Width / 1123.0;
+  sy := f.im_stop.Height / 794.0;
+  nl := b.Left;
+  nt := b.Top;
+  nw := b.Width;
+  // db->ram und ram->db liegen eng: nicht breiter als der Pfeilabstand
+  if (b = f.pb_RAM_FDB) or (b = f.pb_RAM_TDB) then
+  begin
+    mw := Round((6.902 - 4.974) * AG_K * sx) - Round(6 * Screen.PixelsPerInch / 96);
+    if nw > mw then nw := mw;
+  end;
+  if ax >= 0 then nl := f.im_stop.Left + Round(ax * AG_K * sx - nw / 2);
+  if ay >= 0 then nt := f.im_stop.Top + Round(ay * AG_K * sy - b.Height / 2);
+  // vom ausgeblendeten Steuerwerk verdeckte Buttons nicht unter dem Rand hervorschauen lassen
+  if f.pn_hide_ctrl.Visible and OverlapR(Rect(nl, nt, nl + nw, nt + b.Height), f.pn_hide_ctrl.BoundsRect) then
+  begin
+    if nl < f.pn_hide_ctrl.Left then nl := f.pn_hide_ctrl.Left;
+    if nl + nw > f.pn_hide_ctrl.Left + f.pn_hide_ctrl.Width then nl := f.pn_hide_ctrl.Left + f.pn_hide_ctrl.Width - nw;
+  end;
+  if (nl <> b.Left) or (nt <> b.Top) or (nw <> b.Width) then
+    b.SetBounds(nl, nt, nw, b.Height);
+end;
+
+// Zahlenanzeige mittig in ihr Element setzen (cx, cy = Mittelpunkt in cm)
+procedure CenterLabel(f: Tfrm_gmain; l: TLabel; cx, cy: double);
+var
+  sx, sy: double;
+  nl, nt: integer;
+begin
+  sx := f.im_stop.Width / 1123.0;
+  sy := f.im_stop.Height / 794.0;
+  l.AdjustSize;
+  nl := f.im_stop.Left + Round(cx * AG_K * sx - l.Width / 2);
+  nt := f.im_stop.Top + Round(cy * AG_K * sy - l.Height / 2);
+  if (nl <> l.Left) or (nt <> l.Top) then
+    l.SetBounds(nl, nt, l.Width, l.Height);
+end;
+
+// alle Zahlenanzeigen der Busse, des RAM und des Akkus zentrieren
+procedure CenterLabels(f: Tfrm_gmain);
+begin
+  if (f.im_stop.Width < 10) or (f.im_stop.Height < 10) then exit;
+  CenterLabel(f, f.lb_RAM_AD, 2.386 + 7.178 / 2, (3.469 + 4.565) / 2);           // RAM-Kopf
+  CenterLabel(f, f.lb_RAM_D, 2.386 + 7.178 / 2, (4.565 + 10.817 + 3.469 + 12.936) / 2); // RAM-Fuss
+  CenterLabel(f, f.lb_ACC_AC, 24.591 + 3.091 / 2, 8.113 + 3.925 / 2);            // Akkumulator
+  CenterLabel(f, f.lb_DB, 4.197 + 24.503 / 2, 19.201 + 1.599 / 2);                // Data Bus
+  CenterLabel(f, f.lb_AB, 4.349 + 16.818 / 2, 1.0 + 1.599 / 2);                   // Address Bus
+end;
+
+// Lage, Sichtbarkeit und Hinweise der Pillen an die Original-Buttons anpassen
+procedure SyncPills(f: Tfrm_gmain; repaint: boolean);
+var
+  i: integer;
+  pl: TPillButton;
+  b: TButton;
+  vis: boolean;
+begin
+  // erst nach dem Merken des Originallayouts (sonst verschiebt sich auch Classic)
+  if not f.FLayoutReady then exit;
+  if not f.FClassic then CenterLabels(f);
+  for i := 0 to High(Pills) do
+  begin
+    pl := Pills[i];
+    b := pl.FOrig;
+    if not f.FClassic then CenterOnArrow(f, b);
+    // vom ausgeblendeten Steuerwerk verdeckte Buttons bleiben verdeckt
+    vis := (not f.FClassic) and b.Visible and
+           ((b = f.pb_stopp) or not (f.pn_hide_ctrl.Visible and OverlapR(b.BoundsRect, f.pn_hide_ctrl.BoundsRect)));
+    if vis then
+    begin
+      if (pl.Left <> b.Left) or (pl.Top <> b.Top) or (pl.Width <> b.Width) or (pl.Height <> b.Height) then
+        pl.SetBounds(b.Left, b.Top, b.Width, b.Height);
+      pl.Hint := b.Hint;
+      pl.ShowHint := b.ShowHint;
+    end;
+    if pl.Visible <> vis then
+    begin
+      pl.Visible := vis;
+      if vis then pl.BringToFront;
+    end
+    else if vis and repaint then
+    begin
+      pl.BringToFront;
+      pl.Invalidate;
+    end;
+  end;
+end;
+
 // Zeichnet den Hintergrund (Busse, Pfeile, Kaesten, Beschriftungen) passend
 // zur aktuellen Groesse von im_stop. Koordinaten in cm aus der Original-
 // Vorlage Graphiken/Hintergrund.odg (Seite 2), 1 cm = 1123/29.7 Pixel.
@@ -2036,6 +2597,7 @@ end;
 procedure Tfrm_gmain.RenderBackground;
 begin
   if FClassic then RenderBackgroundClassic else RenderBackgroundModern;
+  SyncPills(Self, true);
 end;
 
 // Hintergrund im klassischen Design (Metall-Look des Originals),
@@ -2390,36 +2952,12 @@ var
     end;
   end;
 
-  // kurzer, weicher Schlagschatten fuer Busse und Pfeile
+  // kurzer, schwacher Schlagschatten fuer Busse und Pfeile (eine Lage)
   procedure DropShadow(p: Pointer);
   begin
-    GdipTranslateWorldTransform(gr, 0, shd, 0);
-    FillP(p, ARGB(26, 15, 23, 42));
+    GdipTranslateWorldTransform(gr, 0, shd * 0.6, 0);
+    FillP(p, TCA(ARGB(20, 15, 23, 42), ARGB(40, 0, 0, 0)));
     GdipResetWorldTransform(gr);
-    GdipTranslateWorldTransform(gr, 0, shd * 0.5, 0);
-    FillP(p, ARGB(22, 15, 23, 42));
-    GdipResetWorldTransform(gr);
-  end;
-
-  function PolyPath(x, y, w, h: double; const u: array of double; mv: boolean): Pointer;
-  var
-    pts: array of TGPPointF;
-    j, n: integer;
-    vv: double;
-    p: Pointer;
-  begin
-    n := Length(u) div 2;
-    SetLength(pts, n);
-    for j := 0 to n - 1 do
-    begin
-      vv := u[2 * j + 1];
-      if mv then vv := 21600 - vv;
-      pts[j].X := PX(x + w * u[2 * j] / 21600);
-      pts[j].Y := PY(y + h * vv / 21600);
-    end;
-    GdipCreatePath(0, p);
-    GdipAddPathPolygon(p, @pts[0], n);
-    Result := p;
   end;
 
   procedure ColorShape(p: Pointer; y0, y1: double; c0, c1: Cardinal);
@@ -2438,21 +2976,21 @@ var
     ColorShape(RRect(PX(x), PY(y), PX(x + w) - PX(x), PY(y + h) - PY(y), r), y, y + h, c0, c1);
   end;
 
-  procedure DownArrow(x, y, w, h, a0, a1: double; mv: boolean; c0, c1: Cardinal);
+  // Pfeil aus der gemeinsamen Geometrie (ArrowGeo), Verlauf in Pfeilrichtung
+  procedure Arrow(id: integer; c0, c1: Cardinal);
+  var
+    g: TArrowGeo;
+    p, br: Pointer;
   begin
-    ColorShape(PolyPath(x, y, w, h, [a1, 0, 21600 - a1, 0, 21600 - a1, a0, 21600, a0,
-                                     10800, 21600, 0, a0, a1, a0], mv), y, y + h, c0, c1);
-  end;
-
-  procedure RightArrow(x, y, w, h, a0, a1: double; c0, c1: Cardinal);
-  begin
-    ColorShape(PolyPath(x, y, w, h, [0, a1, a0, a1, a0, 0, 21600, 10800,
-                                     a0, 21600, a0, 21600 - a1, 0, 21600 - a1], false), y, y + h, c0, c1);
-  end;
-
-  procedure TriRight(xb, xa, y1, y2: double; c0, c1: Cardinal);
-  begin
-    ColorShape(PolyPath(xb, y1, xa - xb, y2 - y1, [0, 0, 21600, 10800, 0, 21600], false), y1, y2, c0, c1);
+    g := ArrowGeo(id, sx, sy, true);
+    if Length(g.Pts) < 3 then exit;
+    GdipCreatePath(0, p);
+    GdipAddPathPolygon(p, @g.Pts[0], Length(g.Pts));
+    DropShadow(p);
+    GdipCreateLineBrush(@g.GA, @g.GB, c0, c1, 3, br);
+    GdipFillPath(gr, br, p);
+    GdipDeleteBrush(br);
+    GdipDeletePath(p);
   end;
 
   // Baustein (RAM, Register, Akku ...) als helle Karte
@@ -2512,6 +3050,13 @@ var
     bmp.Canvas.TextOut(Round(PX(x)), Round(PY(yc)) - bmp.Canvas.TextHeight(s) div 2, s);
   end;
 
+  // waagrecht mittig um xc (cm)
+  procedure TxtC(const s: string; xc, yc, pt: double; col: TColor; const fname: string);
+  begin
+    SetFont(fname, pt, col);
+    bmp.Canvas.TextOut(Round(PX(xc)) - bmp.Canvas.TextWidth(s) div 2, Round(PY(yc)) - bmp.Canvas.TextHeight(s) div 2, s);
+  end;
+
   procedure Txt2(const s1, s2: string; x, yc, pt: double; col: TColor; const fname: string);
   var
     lh, y0: integer;
@@ -2526,9 +3071,9 @@ var
 var
   p, br, pen: Pointer;
   a, b: TGPPointF;
-  pts: array[0..2] of TGPPointF;
   cLabel, cTitle: TColor;
   showCU: boolean;
+  aid: integer;
 begin
   if (im_stop = nil) or (not FGdipOK) then exit;
   // Innenteile des Steuerwerks nur zeichnen, wenn es eingeblendet ist
@@ -2574,50 +3119,48 @@ begin
       Card(10.37, 21.45);
       Card(21.84, 29.42);
 
-      // Busse, Pfeile, Bausteine (Reihenfolge wie im Original)
-      Bar(4.197, 19.201, 24.503, 1.599, cGreen0, cGreen1);                      // Data Bus
-      Block(2.386, 3.469, 7.178, 12.936);                                       // RAM
-      DownArrow(4.036, 16.449, 1.876, 2.978, 14855.38, 5155.46, true, cGreen0, cGreen1);
-      DownArrow(5.964, 16.434, 1.876, 2.868, 14554.18, 5638.79, false, cGreen0, cGreen1);
-      if showCU then Block(12.935, 6.571, 2.708, 1.366);                                       // Instruction Register
-      if showCU then Bar(10.803, 7.385, 0.978, 12.077, cGreen0, cGreen1);
-      if showCU then RightArrow(10.803, 6.397, 2.104, 1.774, 16200, 5400, cGreen0, cGreen1);
-      if showCU then RightArrow(15.788, 6.455, 2.733, 1.658, 14481.64, 6054.25, cBlue0, cBlue1);
-      if showCU then Block(18.603, 6.571, 1.849, 1.337);                                       // Program Counter
-      if showCU then DownArrow(13.02, 7.996, 1.024, 2.878, 18246.34, 5710.83, false, cOr0, cOr1);
-      if showCU then Block(12.735, 10.959, 4.797, 7.728);                                      // Micro Code
-      if showCU then Inner(12.744, 12.288, 4.787, 5.296);
-      Block(24.591, 8.113, 3.091, 3.925);                                       // Akkumulator
-      Bar(22.627, 11.07, 0.977, 8.93, cGreen0, cGreen1);
-      RightArrow(22.627, 10.335, 1.95, 1.89, 16200, 5400, cGreen0, cGreen1);
-      DownArrow(25.267, 12.096, 1.89, 7.337, 18656.42, 5208.67, false, cGreen0, cGreen1);
-      Inner(2.394, 4.565, 7.152, 10.817);                                       // RAM innen
+      // Pfeile zuerst: ihre Ansaetze liegen dann unter Bussen und Bausteinen
+      Arrow(AR_DB_RAM, cGreen0, cGreen1);
+      Arrow(AR_RAM_DB, cGreen0, cGreen1);
+      Arrow(AR_AB_RAM, cBlue0, cBlue1);
+      if showCU then
+      begin
+        Arrow(AR_DB_INS, cGreen0, cGreen1);
+        Arrow(AR_INS_PC, cBlue0, cBlue1);
+        Arrow(AR_INS_MC, cOr0, cOr1);
+        Arrow(AR_INS_AB, cBlue0, cBlue1);
+        Arrow(AR_PC_AB, cBlue0, cBlue1);
+      end;
+      Arrow(AR_DB_ACC, cGreen0, cGreen1);
+      Arrow(AR_ACC_DB, cGreen0, cGreen1);
+      Arrow(AR_IN_AB, cBlue0, cBlue1);
+      Arrow(AR_IN_DB, cGreen0, cGreen1);
+      // "= 0 ?" -> Steuerwerk: kleiner Pfeil im gleichen Stil
+      if showCU then aid := AR_ZERO else aid := AR_ZERO_S;
+      Arrow(aid, TCA(ARGB(255, $B4, $C0, $CF), ARGB(255, $47, $55, $69)),
+                     TCA(ARGB(255, $7C, $8B, $A1), ARGB(255, $94, $A3, $B8)));
 
-      // "= 0 ?"-Lampe und Verbindung zum Steuerwerk
-      GdipCreatePen1(TCA(ARGB(255, $94, $A3, $B8), ARGB(255, $64, $74, $8B)), MaxF(1, 1.3 * fs), 2, pen);
-      GdipDrawLine(gr, pen, PX(24.573), PY(9.306), PX(20.924 + 0.4), PY(9.306));
-      GdipDeletePen(pen);
-      pts[0].X := PX(20.924);        pts[0].Y := PY(9.306);
-      pts[1].X := PX(20.924 + 0.45); pts[1].Y := PY(9.306) - PX(0.15);
-      pts[2].X := PX(20.924 + 0.45); pts[2].Y := PY(9.306) + PX(0.15);
-      GdipCreatePath(0, p);
-      GdipAddPathPolygon(p, @pts[0], 3);
-      FillP(p, TCA(ARGB(255, $94, $A3, $B8), ARGB(255, $64, $74, $8B)));
-      GdipDeletePath(p);
+      // Busse
+      Bar(4.197, 19.201, 24.503, 1.599, cGreen0, cGreen1);                      // Data Bus
+      Bar(4.349, 1.0, 16.818, 1.599, cBlue0, cBlue1);                           // Address Bus
+
+      // Bausteine
+      Block(2.386, 3.469, 7.178, 12.936);                                       // RAM
+      Inner(2.394, 4.565, 7.152, 10.817);                                       // RAM innen
+      if showCU then
+      begin
+        Block(12.935, 6.571, 2.708, 1.366);                                     // Instruction Register
+        Block(18.603, 6.571, 1.849, 1.337);                                     // Program Counter
+        Block(12.735, 10.959, 4.797, 7.728);                                    // Micro Code
+        Inner(12.744, 12.288, 4.787, 5.296);
+      end;
+      Block(24.591, 8.113, 3.091, 3.925);                                       // Akkumulator
+
+      // "= 0 ?"-Lampe
       p := RRect(PX(22.504), PY(8.79), PX(23.812) - PX(22.504), PY(9.824) - PY(8.79), MaxF(2, 6 * fs));
       DropShadow(p);
       FillP(p, TCA(ARGB(255, $64, $74, $8B), ARGB(255, $47, $55, $69)));
       GdipDeletePath(p);
-
-      // Address Bus mit Pfeilen
-      Bar(4.349, 1.0, 16.818, 1.599, cBlue0, cBlue1);
-      DownArrow(4.814, 2.559, 1.876, 0.881, 9160.21, 6283.22, false, cBlue0, cBlue1);
-      if showCU then DownArrow(14.166, 2.56, 1.494, 3.925, 16200, 5400, true, cBlue0, cBlue1);
-      if showCU then DownArrow(18.764, 2.56, 1.493, 3.925, 16200, 5400, true, cBlue0, cBlue1);
-      TriRight(3.495, 4.577, 0.76, 2.826, cBlue0, cBlue1);
-      Bar(1.0, 1.0, 2.6, 1.599, cBlue0, cBlue1);
-      TriRight(3.496, 4.578, 18.96, 21.026, cGreen0, cGreen1);
-      Bar(1.001, 19.2, 2.6, 1.599, cGreen0, cGreen1);
     finally
       GdipDeleteGraphics(gr);
     end;
@@ -2632,7 +3175,7 @@ begin
     if showCU then Txt('Prg. Counter', 18.427, 8.41, 11, cLabel, 'Segoe UI Semibold');
     if showCU then Txt2('Instruction', 'Register', 14.012, 8.6475, 11, cLabel, 'Segoe UI Semibold');
     if showCU then Txt2('Micro', 'Code', 17.783, 13.6915, 11, cLabel, 'Segoe UI Semibold');
-    Txt('Accumulator', 24.747, 7.817, 11, cLabel, 'Segoe UI Semibold');
+    TxtC('Accumulator', 24.591 + 3.091 / 2, 7.817, 11, cLabel, 'Segoe UI Semibold');
     Txt('= 0 ?', 22.717, 8.35, 11, cLabel, 'Segoe UI Semibold');
 
     im_stop.Picture.Assign(bmp);
@@ -2721,6 +3264,7 @@ begin
   FSpeedBar.OnChange := @SpeedBarChange;
   FSpeedBar.Visible := False;
 
+  CreatePills(Self);
   ApplyColors;
 end;
 
@@ -3225,7 +3769,9 @@ const
   K = 1123.0 / 29.7;          // Pixel pro cm (wie in RenderBackground)
 var
   sx, sy: double;
-  polys: array of array of TGPPointF;
+  polys: array of TPtArr;
+  ag: TArrowGeo;
+  aid: integer;
   kind: integer;              // 0 = gerade, 1 = erst hoch, dann nach rechts
   sdir: integer;              // bei kind 0: 0 hoch, 1 runter, 2 rechts
   y0, x0, xr, yb, arc: double;
@@ -3291,6 +3837,38 @@ begin
   kind := 0; sdir := 0;
   y0 := 0; x0 := 0; xr := 0; yb := 0; arc := 0;
 
+  if not FClassic then
+  begin
+    // modernes Design: dieselben Formen wie im Hintergrund
+    aid := -1;
+    if the_shape = nil then
+    begin
+      if dir = 1 then aid := AR_IN_AB else aid := AR_IN_DB;
+    end
+    else if the_shape = sh_RAM_FDB then aid := AR_DB_RAM
+    else if the_shape = sh_RAM_TDB then aid := AR_RAM_DB
+    else if the_shape = sh_INS_FDB then aid := AR_DB_INS
+    else if the_shape = sh_INS_TAB then aid := AR_INS_AB
+    else if the_shape = sh_PC_TAB then aid := AR_PC_AB
+    else if the_shape = sh_PC_FCO then aid := AR_INS_PC
+    else if the_shape = sh_MPC_FCO then aid := AR_INS_MC
+    else if the_shape = sh_ACC_PM then aid := AR_DB_ACC
+    else if the_shape = sh_ACC_TDB then aid := AR_ACC_DB;
+    if aid >= 0 then
+    begin
+      ag := ArrowGeo(aid, sx, sy, false);
+      SetLength(polys, 1);
+      polys[0] := ag.Pts;
+      kind := ag.Kind;
+      y0 := ag.Y0; x0 := ag.X0; xr := ag.XR; yb := ag.YB; arc := ag.Arc;
+      case ag.Dir of
+        0: sdir := 0;
+        1: sdir := 1;
+      else sdir := 2;
+      end;
+    end;
+  end
+  else
   if the_shape = nil then
   begin
     // Benutzereingabe: Balken + Pfeilspitze vom Eingabefeld in den Bus
@@ -4017,6 +4595,7 @@ if bonsai_mode
         pb_ACC_PLS.Visible:=true;
         pb_ACC_MIN.Visible:=true;
         end;
+SyncPills(Self, false);
 end;
 
 
